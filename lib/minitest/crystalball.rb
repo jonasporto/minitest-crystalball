@@ -15,6 +15,11 @@ module Minitest
   # git diff and prints the test files the change can affect. Whatever the map
   # cannot explain selects more tests, never fewer.
   module Crystalball
+    # The prediction side loads on first use, so a recording test process
+    # never pays for it.
+    autoload :Predictor, File.expand_path("crystalball/predictor", __dir__)
+    autoload :Map, File.expand_path("crystalball/map", __dir__)
+
     class << self
       attr_reader :recorder
 
