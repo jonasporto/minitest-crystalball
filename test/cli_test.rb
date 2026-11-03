@@ -49,6 +49,16 @@ class CLITest < Minitest::Test
     assert_equal ["test/b_test.rb"], JSON.parse(out)["escapes"].map { |e| e["test_file"] }
   end
 
+  def test_compare_counts_a_failing_class_as_selected_when_its_whole_file_was
+    prediction = File.join(@repo.dir, "prediction.json")
+    failures = File.join(@repo.dir, "failures.json")
+    File.write(prediction, JSON.generate("mode" => "some", "tests" => ["test/gen_test.rb"], "universe_size" => 2))
+    File.write(failures, JSON.generate("failures" => [{ "test_file" => "test/gen_test.rb#Gen_a", "test" => "Gen_a#test_x" }]))
+    code, out, = cli("compare", "--prediction", prediction, "--failures", failures)
+
+    assert_equal 0, code, out
+  end
+
   def test_replay_summarizes_past_merges
     @repo.git("checkout", "-q", "main")
     @repo.git("checkout", "-q", "-b", "topic")

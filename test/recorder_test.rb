@@ -20,7 +20,7 @@ class RecorderTest < Minitest::Test
     FileUtils.cp_r("#{SAMPLE}/.", @resolved_dir)
     resolver = 'Minitest::Crystalball.test_file_resolver = ->(_k, _n, _p) { "generated/runner_test.rb" }'
     resolved_script = "require 'minitest/crystalball'; #{resolver}; " + script
-    Open3.capture2e(env.merge("SAMPLE_FAIL" => ""), RbConfig.ruby, "-I", LIB, "-e", resolved_script, chdir: @resolved_dir)
+    Open3.capture2e(env, RbConfig.ruby, "-I", LIB, "-e", resolved_script, chdir: @resolved_dir)
   end
 
   def teardown
@@ -63,6 +63,15 @@ class RecorderTest < Minitest::Test
 
     refute @status.success?, "the sample has one failing test on purpose:\n#{@output}"
     assert_equal [["test/gadget_test.rb", "GadgetTest#test_failing_on_purpose"]],
+                 failures.map { |f| [f["test_file"], f["test"]] }
+  end
+
+  # A failure has to be named the way the map names its test, or comparing
+  # the two calls every failure of a generated test an escape.
+  def test_the_failures_reporter_names_the_test_file_the_way_the_resolver_does
+    failures = JSON.parse(File.read(File.join(@resolved_dir, "failures.json"))).fetch("failures")
+
+    assert_equal [["generated/runner_test.rb", "GadgetTest#test_failing_on_purpose"]],
                  failures.map { |f| [f["test_file"], f["test"]] }
   end
 

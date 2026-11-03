@@ -127,7 +127,9 @@ module Minitest
         prediction = JSON.parse(File.read(opts[:prediction]))
         failures = JSON.parse(File.read(opts[:failures])).fetch("failures")
         selected = prediction.fetch("tests")
-        escapes = prediction["mode"] == "all" ? [] : failures.reject { |f| selected.include?(f["test_file"]) }
+        # A failing class (file#Class) is covered by its own unit or its whole file.
+        covered = ->(unit) { selected.include?(unit) || selected.include?(Predictor.file_of(unit)) }
+        escapes = prediction["mode"] == "all" ? [] : failures.reject { |f| covered.call(f["test_file"]) }
         @out.puts(JSON.pretty_generate(
           "mode" => prediction["mode"], "selected" => selected.size, "universe" => prediction["universe_size"],
           "failures" => failures.size, "escapes" => escapes

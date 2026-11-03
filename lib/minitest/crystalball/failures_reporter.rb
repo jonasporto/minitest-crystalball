@@ -21,7 +21,7 @@ module Minitest
 
         file = result.source_location&.first
         @failures << {
-          "test_file" => @paths.relative(file) || file.to_s,
+          "test_file" => test_file_for(result, @paths.relative(file) || file.to_s),
           "test" => "#{result.klass}##{result.name}",
           "error" => result.failures.any? { |f| f.is_a?(Minitest::UnexpectedError) }
         }
@@ -29,6 +29,18 @@ module Minitest
 
       def report
         File.write(@path, JSON.pretty_generate("failures" => @failures))
+      end
+
+      private
+
+      # The name the recorder gives the same test (Crystalball.test_file_resolver),
+      # so a failure and the map's unit can be compared.
+      def test_file_for(result, path)
+        resolver = Crystalball.test_file_resolver
+        klass = Object.const_get(result.klass) if resolver
+        klass ? resolver.call(klass, result.name, path).to_s : path
+      rescue NameError
+        path
       end
     end
   end
