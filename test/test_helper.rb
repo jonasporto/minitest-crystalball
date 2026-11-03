@@ -60,11 +60,22 @@ module PredictorHelpers
     Minitest::Crystalball::Map.new(tests: full, boot_files: boot_files | boot_lines.keys, boot_lines: boot_lines)
   end
 
+  # A map without a commit is taken as recorded at main. A real recording
+  # lists every test file that existed then, even one that touched nothing.
   def predict(repo, map, config = {}, head: nil)
+    recorded(repo, map)
     Minitest::Crystalball::Predictor.new(
       map: map,
       config: Minitest::Crystalball::Config.new(config),
       git: Minitest::Crystalball::Git.new(repo.dir)
     ).predict(base: "main", head: head)
+  end
+
+  def recorded(repo, map)
+    map.metadata["commit"] ||= repo.git("rev-parse", "main").strip
+    repo.git("ls-tree", "-r", "--name-only", map.metadata["commit"]).lines.map(&:strip)
+        .select { |f| f.end_with?("_test.rb") }
+        .each { |f| map.tests[f] ||= Minitest::Crystalball::Map::KINDS.to_h { |k| [k, []] }.merge("count" => 1) }
+    map
   end
 end

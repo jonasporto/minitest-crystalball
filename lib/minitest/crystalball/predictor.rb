@@ -45,6 +45,8 @@ module Minitest
         @selected = Hash.new { |h, k| h[k] = [] }
         @run_all = []
         @notes = []
+        @recorded = map.metadata["commit"]
+        @drift = drift_since_recording(base_rev)
 
         if changes.size > config["max_changed_files"]
           run_all!("#{changes.size} changed files, over max_changed_files (#{config['max_changed_files']})")
@@ -54,6 +56,7 @@ module Minitest
 
         universe = test_universe(head)
         universe.select { |t| config.match?("always_run", t) }.each { |t| select!(t, "always_run") }
+        select_tests_the_map_does_not_describe(universe)
         also.each { |t| select!(t, "requested") }
 
         known = ->(unit) { universe.include?(self.class.file_of(unit)) }
@@ -150,9 +153,49 @@ module Minitest
       def boot_time_change?(change, path, base_rev, head)
         boot_lines = map.boot_lines[path]
         return true if boot_lines.nil? || boot_lines.empty? || change.status != "M"
+        return true unless (rev = line_base(change.path, base_rev))
 
-        changed = git.changed_old_lines(base_rev, head, change.path, change.old_path)
+        changed = git.changed_old_lines(rev, head, change.path)
         changed.empty? || changed.any? { |n| boot_lines.include?(n) }
+      end
+
+      # What changed between the commit the map was recorded at and the base:
+      # a Set of paths, or nil when the map does not say or git cannot tell.
+      def drift_since_recording(base_rev)
+        unless @recorded
+          run_all!("the map does not name the commit it was recorded at; re-record it")
+          return nil
+        end
+        return Set.new if git.rev_parse(@recorded) == base_rev
+
+        git.changes(@recorded, base_rev).flat_map(&:paths).to_set
+      rescue Git::Error
+        run_all!("the map's commit #{@recorded[0, 12]} is not in this repository; fetch it or re-record")
+        nil
+      end
+
+      # A test file the map has never seen, or one edited since the recording,
+      # may exercise anything: the map cannot say what, so it runs.
+      def select_tests_the_map_does_not_describe(universe)
+        recorded = map.tests.keys.map { |unit| self.class.file_of(unit) }.to_set
+        universe.each do |test|
+          if !recorded.include?(test)
+            select!(test, "not in the map (added after the recording?)")
+          elsif @drift&.include?(test)
+            select!(test, "changed since the recording")
+          end
+        end
+      end
+
+      # The revision whose line numbers match the map's for `path`: the base,
+      # or the recorded commit when the file changed in between (then the diff
+      # also carries main's own edits since the recording, which selects more,
+      # never fewer). nil when the recorded version cannot be read.
+      def line_base(path, base_rev)
+        return nil if @drift.nil?
+        return base_rev unless @drift.include?(path)
+
+        git.show(@recorded, path) ? @recorded : nil
       end
 
       def explicitly_mapped?(paths)
@@ -252,7 +295,12 @@ module Minitest
         touching = map.tests_touching(change.path)
         return false if touching.empty?
 
-        bodies = MethodRanges.bodies(before || git.show(nil, change.path))
+        source = if @drift&.include?(change.path) then git.show(@recorded, change.path)
+                 else before || git.show(nil, change.path)
+                 end
+        return true if source.nil? && @drift&.include?(change.path)
+
+        bodies = MethodRanges.bodies(source)
         return false if bodies.nil?
         return true if bodies.empty?
 
@@ -265,8 +313,10 @@ module Minitest
         return nil unless change.status == "M" && change.path.end_with?(".rb") && map.lines?(change.path)
         return nil if map.tests_touching(change.path).empty?
 
-        lines = git.changed_old_lines(base_rev, head, change.path)
-        MethodRanges.enclosing(MethodRanges.bodies(before), lines.to_a)
+        return nil unless (rev = line_base(change.path, base_rev))
+
+        lines = git.changed_old_lines(rev, head, change.path)
+        MethodRanges.enclosing(MethodRanges.bodies(rev == base_rev ? before : git.show(rev, change.path)), lines.to_a)
       end
 
       # test/fixtures/admin/users.yml -> admin_users

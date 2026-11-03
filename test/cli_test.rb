@@ -15,7 +15,7 @@ class CLITest < Minitest::Test
     @repo.commit("base")
     @repo.branch("feature")
     @map_path = File.join(@repo.dir, "map.json")
-    build_map({ "test/a_test.rb" => { "files" => ["app/a.rb"] } }).dump(@map_path)
+    recorded(@repo, build_map({ "test/a_test.rb" => { "files" => ["app/a.rb"] } })).dump(@map_path)
     File.write(File.join(@repo.dir, ".git", "info", "exclude"), "map.json\n*.json\n")
   end
 

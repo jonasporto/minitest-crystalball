@@ -39,6 +39,9 @@ The predictor selects **more** when in doubt:
 | A file the map does not know | everything (`unmapped: run_all`), unless it matches `unmapped_ok` |
 | More than `max_changed_files` files | everything |
 | A locale file that does not parse | everything |
+| A map that does not name its recording commit, or whose commit git cannot find | everything |
+| A test file the map never recorded (added after the recording) | that file, on every prediction |
+| A test file edited between the recording and the base | that file, on every prediction |
 | A test file | that file |
 | A translation file | tests that looked up a changed key |
 | A fixture file | tests that queried its table |
@@ -52,6 +55,12 @@ The predictor selects **more** when in doubt:
 | A boot file, but no line that ran at boot changed | mapped like any other file |
 
 `always_run` globs are added to every selection.
+
+**A map ages.** It describes the commit it was recorded at (`metadata.commit`,
+written by `merge`). When the base has moved on, recorded line numbers are read
+against the recorded version of the file, not the base: the diff from the
+recorded commit also carries the base's own edits since then, which selects
+more, never fewer. Re-recording brings the selection back to its size.
 
 **Units.** A unit is a test file, or `file#Class` for one class of a large file
 that generates many classes (set `Minitest::Crystalball.test_file_resolver`). A
