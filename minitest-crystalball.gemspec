@@ -12,7 +12,9 @@ Gem::Specification.new do |spec|
     then selects the test files a git diff can affect. Whatever the map cannot
     explain selects more tests, never fewer. Inspired by Crystalball (RSpec).
   TEXT
-  spec.required_ruby_version = ">= 3.1"
+  # 3.3: Prism, which method-level selection and the load-time rule need, is in
+  # the standard library from there on.
+  spec.required_ruby_version = ">= 3.3"
 
   # Not published yet. The license and the first release are open decisions;
   # this host makes an accidental `gem push` fail.
