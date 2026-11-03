@@ -65,6 +65,22 @@ class CLITest < Minitest::Test
     assert_equal 0.5, summary["selected_share_median"]
   end
 
+  def test_ledger_summarizes_runs_and_lists_escapes
+    ledger = File.join(@repo.dir, "ledger.jsonl")
+    File.write(ledger, [
+      { "at" => "t1", "branch" => "a", "head" => "1", "mode" => "all", "selected" => 2, "universe" => 2,
+        "failures" => 0, "escapes" => [] },
+      { "at" => "t2", "branch" => "b", "head" => "2", "mode" => "some", "selected" => 1, "universe" => 2,
+        "failures" => 1, "escapes" => [{ "test_file" => "test/b_test.rb", "test" => "B#test_x" }] }
+    ].map { |r| JSON.generate(r) }.join("\n"))
+    code, out, = cli("ledger", ledger)
+    summary = JSON.parse(out)
+
+    assert_equal 1, code
+    assert_equal [2, 1, 1], summary.values_at("runs", "selective_runs", "failures")
+    assert_equal ["test/b_test.rb"], summary["escapes"].map { |e| e["test_file"] }
+  end
+
   def test_an_unknown_setting_is_an_error
     File.write(File.join(@repo.dir, ".crystalball.yml"), "test_glob: [x]\n")
     code, _out, err = cli("predict", "--map", @map_path, "--base", "main")

@@ -28,6 +28,7 @@ module Minitest
             --runner CMD    the test command for --format commands (default: bin/rails test)
           compare --prediction P --failures F  list failing tests the prediction missed
           stats --map map.json                 size of a map
+          ledger FILE                          summarize a shadow-mode ledger (one JSON row per run)
           replay --map map.json [--merges N] [--branch B] [--config PATH] [--unmapped ignore]
                                                predict each of the last N merges on B; summary
       TEXT
@@ -49,6 +50,7 @@ module Minitest
         when "compare" then compare(argv)
         when "stats" then stats(argv)
         when "replay" then replay(argv)
+        when "ledger" then ledger(argv)
         when "version", "--version" then @out.puts(VERSION) || 0
         else
           @err.puts(USAGE)
@@ -180,6 +182,23 @@ module Minitest
           "share_of_tests_skipped" => rows.empty? ? nil : (1 - rows.sum { |r| r["selected_tests"].to_i }.fdiv(rows.sum { |r| r["universe_tests"].to_i }.nonzero? || 1)).round(4),
           "run_all_causes" => causes.sort_by { |_, n| -n }.to_h
         }
+      end
+
+      # Shadow-mode ledger: one row per full run with what the prediction
+      # selected and what failed. Exits 1 when any run had an escape.
+      def ledger(argv)
+        path = argv.shift or raise ArgumentError, "ledger needs the ledger file"
+        rows = File.readlines(path).map(&:strip).reject(&:empty?).map { |line| JSON.parse(line) }
+        some = rows.select { |r| r["mode"] == "some" }
+        escapes = rows.flat_map { |r| r.fetch("escapes", []).map { |e| e.merge("run" => r.values_at("at", "branch", "head").join(" ")) } }
+        shares = some.map { |r| r["universe"].to_i.zero? ? 0 : r["selected"].fdiv(r["universe"]) }.sort
+        @out.puts(JSON.pretty_generate(
+          "runs" => rows.size, "selective_runs" => some.size, "runs_with_failures" => rows.count { |r| r["failures"].to_i.positive? },
+          "failures" => rows.sum { |r| r["failures"].to_i },
+          "selected_share_median" => shares.empty? ? nil : shares[shares.size / 2].round(4),
+          "escapes" => escapes
+        ))
+        escapes.empty? ? 0 : 1
       end
 
       def stats(argv)
