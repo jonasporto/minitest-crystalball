@@ -1,0 +1,118 @@
+# minitest-crystalball
+
+Regression test selection for Minitest: run only the test files a change can
+affect, and run everything when the change is one the map cannot explain.
+
+Status: early, unreleased. Inspired by
+[Crystalball](https://github.com/toptal/crystalball), which does this for
+RSpec; not affiliated with it.
+
+## How it works
+
+1. **Record.** A full run with `CRYSTALBALL_RECORD=<dir>` writes, for every
+   test, what it touched:
+   - project files whose lines ran (Ruby `Coverage`, before and after each test);
+   - templates, partials and layouts rendered, and tables queried (Rails
+     notifications, when present);
+   - translation keys looked up (key level, without the locale);
+   - files opened for reading inside the project;
+   - marks set by the test suite for dependencies nothing else sees.
+   The files executed while the application booted are recorded too.
+2. **Merge.** `minitest-crystalball merge <dir>` joins the per-process records
+   into one map, keyed by test file.
+3. **Predict.** `minitest-crystalball predict --map map.json` compares the
+   working tree (or `--head REV`) with the merge base of `--base` and prints
+   the test files to run.
+4. **Compare.** A full run with `CRYSTALBALL_FAILURES=<path>` writes its
+   failures; `minitest-crystalball compare` lists failing tests a prediction
+   left out (escapes). Run both side by side for a while before trusting the
+   selection alone.
+
+## Safety rules
+
+The predictor selects **more** when in doubt:
+
+| Change | Result |
+|---|---|
+| A file in `full_suite_on` | everything |
+| A file executed during boot | everything (`boot_files: run_all`) |
+| A file the map does not know | everything (`unmapped: run_all`), unless it matches `unmapped_ok` |
+| More than `max_changed_files` files | everything |
+| A locale file that does not parse | everything |
+| A test file | that file |
+| A translation file | tests that looked up a changed key |
+| A fixture file | tests that queried its table |
+| `db/schema.rb` (when not in `full_suite_on`) | tests that queried a changed table |
+| A file matching a mark's globs | tests carrying the mark |
+| A file matching a `proxies` glob | tests that touched the proxy's target files |
+| A file matching an `inputs` glob | the listed test files or classes |
+| A Ruby edit whose changed lines all sit inside method bodies | tests that ran any line of those methods |
+| Any other recorded file | tests that executed, rendered or read it |
+| Whitespace or comments only (`.rb`, `.erb`) | nothing |
+| A boot file, but no line that ran at boot changed | mapped like any other file |
+
+`always_run` globs are added to every selection.
+
+**Units.** A unit is a test file, or `file#Class` for one class of a large file
+that generates many classes (set `Minitest::Crystalball.test_file_resolver`). A
+whole file wins over its classes. `predict --format commands` prints the commands
+that run a selection (`-n '/^(ClassA|ClassB)#/'` for classes).
+
+**Replay.** `minitest-crystalball replay --map map.json --merges 300` predicts
+each past merge against its first parent and reports how much would have been
+skipped, by test file and weighted by test count.
+
+## Setup
+
+```ruby
+# test/test_helper.rb, before the application is loaded
+require "minitest/crystalball"
+Minitest::Crystalball.start_coverage! if ENV["CRYSTALBALL_RECORD"]
+
+require_relative "../config/environment"
+Minitest::Crystalball.boot_snapshot! if ENV["CRYSTALBALL_RECORD"]
+```
+
+Record with eager loading off, so application files load inside the tests
+that use them rather than at boot.
+
+```yaml
+# .crystalball.yml
+test_globs: ["test/**/*_test.rb"]
+full_suite_on: ["Gemfile.lock", "test/test_helper.rb", "db/migrate/**", ".crystalball.yml"]
+always_run: ["test/lib/conventions_test.rb"]
+unmapped_ok: ["app/javascript/**"]
+marks:
+  renderer: ["vendor/renderer/**"]
+proxies:
+  "vendor/engine/**": ["app/services/engine_runner.rb"]   # sources run in a subprocess
+inputs:
+  "spec_data/*.md": ["test/data_test.rb#Generated_{path_ident}"]  # data-driven tests
+```
+
+```bash
+CRYSTALBALL_RECORD=tmp/crystalball bin/rails test
+minitest-crystalball merge tmp/crystalball --out tmp/crystalball-map.json
+minitest-crystalball predict --map tmp/crystalball-map.json --base origin/main --format explain
+```
+
+## Known limits
+
+- A class body (associations, validations, constants) runs once, when the class
+  is first loaded; only the test that loaded it records those lines.
+- Work done in a subprocess is invisible to coverage; use a mark.
+- Recording assumes one test at a time per process (process-based parallelism).
+
+## Development
+
+```bash
+bin/setup   # installs the git hooks
+bin/check   # leak check + tests; the pre-commit hook runs it
+```
+
+See [AGENTS.md](AGENTS.md) for the rules every change follows, and
+[docs/design.md](docs/design.md) for the reasoning behind the design.
+
+## License
+
+Not decided yet.

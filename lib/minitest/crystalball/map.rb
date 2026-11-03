@@ -1,0 +1,136 @@
+# frozen_string_literal: true
+
+require "json"
+require "set"
+require_relative "line_ranges"
+
+module Minitest
+  module Crystalball
+    # The test map: for each test file, the project files it executed, the
+    # templates it rendered, the translation keys and tables it used, the files
+    # it read and the marks it carries; plus the files executed during boot.
+    class Map
+      KINDS = %w[files templates keys tables reads marks].freeze
+      VERSION = 1
+
+      attr_reader :tests, :boot_files, :boot_lines, :metadata
+
+      # Joins the records-*.jsonl and boot-*.json files a recording wrote.
+      def self.merge(dir, metadata = {})
+        tests = Hash.new { |h, k| h[k] = KINDS.to_h { |kind| [kind, Set.new] }.merge("count" => 0, "lines" => {}) }
+        Dir[File.join(dir, "records-*.jsonl")].sort.each do |file|
+          File.foreach(file) do |line|
+            next if line.strip.empty?
+
+            row = JSON.parse(line)
+            entry = tests[row.fetch("test_file")]
+            entry["count"] += 1
+            KINDS.each { |kind| entry[kind].merge(row.fetch(kind, [])) }
+            row.fetch("lines", {}).each do |file, ranges|
+              (entry["lines"][file] ||= Set.new).merge(LineRanges.decode(ranges))
+            end
+          end
+        end
+
+        boot_files = Set.new
+        boot_lines = Hash.new { |h, k| h[k] = Set.new }
+        Dir[File.join(dir, "boot-*.json")].each do |f|
+          data = JSON.parse(File.read(f))
+          boot_files.merge(data.fetch("boot_files", []))
+          data.fetch("boot_lines", {}).each { |path, numbers| boot_lines[path].merge(numbers) }
+        end
+
+        new(
+          tests: tests.transform_values do |e|
+            e.to_h do |k, v|
+              if k == "lines" then [k, v.transform_values { |set| LineRanges.encode(set) }]
+              else [k, v.is_a?(Set) ? v.to_a.sort : v]
+              end
+            end
+          end,
+          boot_files: boot_files.to_a.sort,
+          boot_lines: boot_lines.transform_values { |set| set.to_a.sort },
+          metadata: metadata
+        )
+      end
+
+      def self.load(path)
+        data = JSON.parse(File.read(path))
+        unless data["version"] == VERSION
+          raise ArgumentError, "map version #{data['version'].inspect}, expected #{VERSION}"
+        end
+
+        new(tests: data.fetch("tests"), boot_files: data.fetch("boot_files", []),
+            boot_lines: data.fetch("boot_lines", {}), metadata: data.fetch("metadata", {}))
+      end
+
+      def initialize(tests:, boot_files: [], boot_lines: {}, metadata: {})
+        @tests = tests
+        @boot_files = Set.new(boot_files)
+        @boot_lines = boot_lines.transform_values { |numbers| Set.new(numbers) }
+        @metadata = metadata
+        @index = nil
+      end
+
+      def dump(path)
+        File.write(path, JSON.pretty_generate(to_h))
+      end
+
+      def to_h
+        { "version" => VERSION, "metadata" => metadata, "boot_files" => boot_files.to_a.sort,
+          "boot_lines" => boot_lines.transform_values { |set| set.to_a.sort }, "tests" => tests }
+      end
+
+      # Test files whose recorded `kind` contains `value`.
+      def tests_with(kind, value)
+        index.fetch(kind).fetch(value) { Set.new }
+      end
+
+      # Any recorded dependency (files, templates, reads) equal to `path`.
+      def tests_touching(path)
+        %w[files templates reads].reduce(Set.new) { |acc, kind| acc | tests_with(kind, path) }
+      end
+
+      # Adds `files` to every test that touched `target`. For dependencies a
+      # subprocess loads (an import closure computed outside Ruby): a change to
+      # one of them then selects exactly the tests that ran the Ruby side.
+      def attach!(target, files)
+        tests.each_value do |entry|
+          next unless %w[files templates reads].any? { |kind| entry.fetch(kind, []).include?(target) }
+
+          entry["files"] = (entry.fetch("files", []) | files).sort
+        end
+        @index = nil
+        self
+      end
+
+      # Whether the map holds per-line data for `path` in any test.
+      def lines?(path)
+        @lines_index ||= tests.each_with_object(Set.new) { |(_, e), set| set.merge(e.fetch("lines", {}).keys) }
+        @lines_index.include?(path)
+      end
+
+      # Tests that touched `path` and ran a line inside any of `ranges`.
+      def tests_running(path, ranges)
+        tests_touching(path).select do |test|
+          text = tests.dig(test, "lines", path)
+          text && ranges.any? { |range| LineRanges.intersect?(text, range) }
+        end.to_set
+      end
+
+      def known_path?(path)
+        boot_files.include?(path) || !tests_touching(path).empty?
+      end
+
+      private
+
+      def index
+        @index ||= KINDS.to_h do |kind|
+          by_value = Hash.new { |h, k| h[k] = Set.new }
+          tests.each { |test_file, entry| entry.fetch(kind, []).each { |value| by_value[value] << test_file } }
+          [kind, by_value]
+        end
+      end
+    end
+  end
+end

@@ -1,0 +1,296 @@
+# frozen_string_literal: true
+
+require "set"
+require_relative "config"
+require_relative "git"
+require_relative "map"
+require_relative "formatting_checker"
+require_relative "locale_diff"
+require_relative "schema_diff"
+require_relative "method_ranges"
+
+module Minitest
+  module Crystalball
+    # Picks the test files a change can affect. The rule throughout: when the
+    # map cannot explain a change, select more (or everything), never less.
+    class Predictor
+      Prediction = Struct.new(:mode, :base, :head, :tests, :reasons, :run_all_reasons, :notes, :changes,
+                              :universe_size, keyword_init: true) do
+        def run_all? = mode == "all"
+
+        def to_h
+          {
+            "mode" => mode, "base" => base, "head" => head, "tests" => tests,
+            "reasons" => reasons, "run_all_reasons" => run_all_reasons, "notes" => notes,
+            "changes" => changes.map { |c| c.to_h.transform_keys(&:to_s).compact }, "universe_size" => universe_size
+          }
+        end
+      end
+
+      attr_reader :map, :config, :git
+
+      def initialize(map:, config: Config.new, git: Git.new)
+        @map = map
+        @config = config
+        @git = git
+      end
+
+      # base: the branch the change goes into; the comparison starts at the
+      # merge base. head: a commit, or nil for the working tree.
+      # also: test files to add regardless (for example, the ones that failed
+      # last time).
+      def predict(base:, head: nil, also: [])
+        base_rev = git.merge_base(base, head || "HEAD")
+        changes = git.changes(base_rev, head)
+        @selected = Hash.new { |h, k| h[k] = [] }
+        @run_all = []
+        @notes = []
+
+        if changes.size > config["max_changed_files"]
+          run_all!("#{changes.size} changed files, over max_changed_files (#{config['max_changed_files']})")
+        else
+          changes.each { |change| explain(change, base_rev, head) }
+        end
+
+        universe = test_universe(head)
+        universe.select { |t| config.match?("always_run", t) }.each { |t| select!(t, "always_run") }
+        also.each { |t| select!(t, "requested") }
+
+        known = ->(unit) { universe.include?(self.class.file_of(unit)) }
+        tests = (@run_all.any? ? universe.to_a : collapse(@selected.keys.select(&known))).sort
+        Prediction.new(
+          mode: @run_all.any? ? "all" : "some", base: base_rev, head: head, tests: tests,
+          reasons: @selected.select { |t, _| known.call(t) }.transform_values(&:uniq),
+          run_all_reasons: @run_all.uniq, notes: @notes.uniq, changes: changes, universe_size: universe.size
+        )
+      end
+
+      # A unit is a test file, or "file#Class" for one class of a file that the
+      # recording split by class (see Minitest::Crystalball.test_file_resolver).
+      def self.file_of(unit)
+        unit.split("#", 2).first
+      end
+
+      # Shell commands that run a selection: whole files in one command, and
+      # one filtered command per file selected by class (Minitest matches -n
+      # against "Class#method").
+      def self.commands(tests, runner: "bin/rails test")
+        whole, classes = tests.partition { |t| !t.include?("#") }
+        by_file = classes.group_by { |t| file_of(t) }.reject { |file, _| whole.include?(file) }
+        commands = []
+        commands << "#{runner} #{whole.join(' ')}" if whole.any?
+        by_file.each do |file, units|
+          names = units.map { |u| Regexp.escape(u.split("#", 2).last) }
+          commands << "#{runner} #{file} -n '/^(#{names.join('|')})#/'"
+        end
+        commands
+      end
+
+      private
+
+      # A whole file wins over its classes.
+      def collapse(units)
+        whole = units.reject { |u| u.include?("#") }.to_set
+        units.reject { |u| u.include?("#") && whole.include?(self.class.file_of(u)) }
+      end
+
+      def explain(change, base_rev, head)
+        paths = change.paths
+        if paths.all? { |p| config.match?("ignore", p) } && !explicitly_mapped?(paths)
+          return note("ignored: #{change.path}")
+        end
+
+        if (full = paths.find { |p| config.match?("full_suite_on", p) })
+          return run_all!("full_suite_on: #{full}")
+        end
+
+        if paths.any? { |p| config.match?("test_globs", p) }
+          select!(change.path, "changed test") unless change.deleted?
+          return
+        end
+
+        if config["boot_files"] == "run_all" && (boot = paths.find { |p| map.boot_files.include?(p) })
+          return run_all!("boot file: #{boot}") if boot_time_change?(change, boot, base_rev, head)
+
+          note("boot file, no boot-time line changed: #{boot}")
+        end
+
+        before = change.added? ? nil : git.show(base_rev, change.old_path || change.path)
+        after = change.deleted? ? nil : git.show(head, change.path)
+
+        # Only an in-place edit can be formatting only: a rename changes the
+        # path a loader resolves (and so the constant), whatever the content.
+        if change.status == "M" && FormattingChecker.pure_formatting?(change.path, before, after)
+          return note("formatting only: #{change.path}")
+        end
+
+        explained = false
+        explained |= explain_locale(change, before, after)
+        explained |= explain_fixture(change)
+        explained |= explain_schema(change, before, after)
+        explicit = explain_marks(change) | explain_proxies(change) | explain_inputs(change)
+        explained |= explicit
+        explained |= explain_from_map(change, base_rev, head, before, explicit: explicit)
+        return if explained
+
+        if paths.any? { |p| config.match?("unmapped_ok", p) }
+          note("no test in this suite reaches #{change.path} (unmapped_ok)")
+        elsif change.deleted?
+          note("deleted, and no test reached it: #{change.path}")
+        elsif config["unmapped"] == "run_all"
+          run_all!("not in the map: #{change.path}")
+        else
+          note("not in the map, ignored by configuration: #{change.path}")
+        end
+      end
+
+      # A change to a file executed during boot affects every test only when it
+      # touches a line that ran at boot (a class body, a method definition).
+      # Without line data, or for anything but an in-place edit, assume it does.
+      def boot_time_change?(change, path, base_rev, head)
+        boot_lines = map.boot_lines[path]
+        return true if boot_lines.nil? || boot_lines.empty? || change.status != "M"
+
+        changed = git.changed_old_lines(base_rev, head, change.path, change.old_path)
+        changed.empty? || changed.any? { |n| boot_lines.include?(n) }
+      end
+
+      def explicitly_mapped?(paths)
+        paths.any? do |p|
+          config.input_tests_for(p).any? || config.proxy_targets_for(p).any? || config.mark_names_for(p).any?
+        end
+      end
+
+      def explain_locale(change, before, after)
+        return false unless config.match?("locale_globs", change.path)
+
+        keys = LocaleDiff.changed_keys(before, after)
+        keys.each { |key| map.tests_with("keys", key).each { |t| select!(t, "translation #{key}") } }
+        note("#{change.path}: #{keys.size} changed key(s)")
+        true
+      rescue Psych::Exception => e
+        run_all!("locale file not parseable (#{change.path}): #{e.message.lines.first&.strip}")
+        true
+      end
+
+      def explain_fixture(change)
+        return false unless config.match?("fixture_globs", change.path)
+
+        table = fixture_table(change.path)
+        map.tests_with("tables", table).each { |t| select!(t, "fixture table #{table}") }
+        true
+      end
+
+      def explain_schema(change, before, after)
+        return false unless change.path == config["schema_path"]
+
+        tables = SchemaDiff.changed_tables(before, after)
+        tables.each { |table| map.tests_with("tables", table).each { |t| select!(t, "schema table #{table}") } }
+        note("#{change.path}: #{tables.size} changed table(s)")
+        true
+      end
+
+      def explain_marks(change)
+        names = change.paths.flat_map { |p| config.mark_names_for(p) }.uniq
+        names.each { |name| map.tests_with("marks", name).each { |t| select!(t, "mark #{name}") } }
+        names.any?
+      end
+
+      def explain_proxies(change)
+        targets = change.paths.flat_map { |p| config.proxy_targets_for(p) }.uniq
+        targets.each { |target| map.tests_touching(target).each { |t| select!(t, "proxy #{target}") } }
+        targets.any?
+      end
+
+      def explain_inputs(change)
+        tests = change.paths.flat_map { |p| config.input_tests_for(p).map { |t| expand_input(t, p) } }.uniq
+        tests.each { |t| select!(t, "input #{change.path}") }
+        tests.any?
+      end
+
+      # "{path_ident}" in an inputs target is the changed path with every
+      # non-word character replaced by "_" (a generated class name). A class the
+      # map never recorded falls back to its whole file.
+      def expand_input(target, path)
+        unit = target.gsub("{path_ident}", path.gsub(/\W/, "_"))
+        return unit unless unit.include?("#")
+
+        map.tests.key?(unit) ? unit : self.class.file_of(unit)
+      end
+
+      # explicit: a mark, proxy or input already names the dependents, so the
+      # load-time rule (which exists because the map cannot name them) yields.
+      def explain_from_map(change, base_rev, head, before, explicit: false)
+        if (bodies = changed_method_bodies(change, base_rev, head, before))
+          tests = map.tests_running(change.path, bodies)
+          tests.each { |t| select!(t, "runs a changed method of #{change.path}") }
+          note("#{change.path}: method-level, #{bodies.size} method(s)")
+          return true
+        end
+
+        if !explicit && load_time_only?(change, before)
+          run_all!("load-time file: #{change.path}")
+          return true
+        end
+
+        found = false
+        change.paths.each do |path|
+          tests = map.tests_touching(path)
+          found ||= !tests.empty?
+          tests.each { |t| select!(t, "touches #{path}") }
+        end
+        found
+      end
+
+      # A Ruby file whose recorded lines never include a method body ran only
+      # while it was loaded (routes, configuration, class macros), once per
+      # process, inside whichever test loaded it first. The tests that depend on
+      # what it set up never run its lines again, so the map cannot name them.
+      def load_time_only?(change, before)
+        return false unless change.path.end_with?(".rb") && map.lines?(change.path)
+
+        touching = map.tests_touching(change.path)
+        return false if touching.empty?
+
+        bodies = MethodRanges.bodies(before || git.show(nil, change.path))
+        return false if bodies.nil?
+        return true if bodies.empty?
+
+        map.tests_running(change.path, bodies).empty?
+      end
+
+      # The method bodies (line ranges in the old version) a Ruby edit touches,
+      # when every changed line is inside one; nil means file-level selection.
+      def changed_method_bodies(change, base_rev, head, before)
+        return nil unless change.status == "M" && change.path.end_with?(".rb") && map.lines?(change.path)
+        return nil if map.tests_touching(change.path).empty?
+
+        lines = git.changed_old_lines(base_rev, head, change.path)
+        MethodRanges.enclosing(MethodRanges.bodies(before), lines.to_a)
+      end
+
+      # test/fixtures/admin/users.yml -> admin_users
+      def fixture_table(path)
+        rel = path.split("fixtures/", 2).last
+        File.join(File.dirname(rel), File.basename(rel, ".*")).delete_prefix("./").tr("/", "_")
+      end
+
+      def test_universe(head)
+        Set.new(git.files(head).select { |f| config.match?("test_globs", f) })
+      end
+
+      def select!(test, reason)
+        @selected[test] << reason
+      end
+
+      def run_all!(reason)
+        @run_all << reason
+      end
+
+      def note(message)
+        @notes << message
+        nil
+      end
+    end
+  end
+end

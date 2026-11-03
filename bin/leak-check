@@ -1,0 +1,64 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Fails when a file in the repository carries something that must not be
+# published: a personal home path, an email address, non-English prose, or a
+# term from the private denylist.
+#
+# The denylist lives outside the repository on purpose (the terms are the
+# leak): `.leak-terms` (git-ignored, one term per line) or LEAK_TERMS_FILE.
+# Without it only the generic rules run.
+#
+#   bin/leak-check [DIR]
+
+require "open3"
+
+dir = File.expand_path(ARGV[0] || File.join(__dir__, ".."))
+
+files, status = Open3.capture2("git", "ls-files", "--cached", "--others", "--exclude-standard", chdir: dir)
+abort "leak-check: not a git repository: #{dir}" unless status.success?
+
+terms_file = ENV["LEAK_TERMS_FILE"] || File.join(dir, ".leak-terms")
+terms = File.exist?(terms_file) ? File.readlines(terms_file, chomp: true).map(&:strip).reject { |t| t.empty? || t.start_with?("#") } : []
+
+# Accented Latin letters (U+00C0..U+00FF): prose that is not English.
+NON_ENGLISH = Regexp.new("[" + [[0xC0, 0xD6], [0xD8, 0xF6], [0xF8, 0xFF]].map { |a, b| "#{a.chr(Encoding::UTF_8)}-#{b.chr(Encoding::UTF_8)}" }.join + "]")
+HOME_PATH = %r{/(?:Users|home)/[a-z][\w.-]*/}
+EMAIL = /\b[\w.+-]+@([\w-]+(?:\.[\w-]+)+)\b/
+ALLOWED_EMAIL_DOMAINS = %w[example.com example.org example.net users.noreply.github.com].freeze
+
+rules = {
+  "personal home path" => ->(line) { line.match?(HOME_PATH) },
+  "email address" => ->(line) { (m = line.match(EMAIL)) && !ALLOWED_EMAIL_DOMAINS.include?(m[1].downcase) },
+  "non-English text" => ->(line) { line.match?(NON_ENGLISH) }
+}
+if terms.any?
+  private_terms = /(?<![A-Za-z0-9])(?:#{terms.map { |t| Regexp.escape(t) }.join('|')})(?![A-Za-z0-9])/i
+  rules["private term"] = ->(line) { line.match?(private_terms) }
+end
+
+findings = []
+files.lines.map(&:strip).reject(&:empty?).each do |rel|
+  path = File.join(dir, rel)
+  next unless File.file?(path)
+
+  content = File.binread(path)
+  next if content.include?("\0") # binary
+
+  content.force_encoding(Encoding::UTF_8)
+  content = content.scrub
+  findings << "#{rel}: private term in the file name" if rules["private term"]&.call(rel)
+  content.each_line.with_index(1) do |line, number|
+    rules.each do |name, rule|
+      findings << "#{rel}:#{number}: #{name}" if rule.call(line)
+    end
+  end
+end
+
+if findings.empty?
+  puts "leak-check: clean (#{files.lines.size} files, #{terms.size} private terms)"
+else
+  warn findings.uniq
+  warn "leak-check: #{findings.uniq.size} finding(s). Keep this repository free of private details."
+  exit 1
+end

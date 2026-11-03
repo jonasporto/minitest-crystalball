@@ -1,0 +1,9 @@
+/tmp/
+/coverage/
+/pkg/
+*.gem
+Gemfile.lock
+crystalball-map.json
+# Private denylist for bin/leak-check: one term per line. Never committed,
+# because the terms themselves are what must not leak.
+.leak-terms

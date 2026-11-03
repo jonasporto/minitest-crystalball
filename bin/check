@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Everything a change must pass before it is committed: the leak check and the
+# test suite. The pre-commit hook runs this; so does CI.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+ruby bin/leak-check
+ruby -w -Ilib -Itest -e 'Dir.glob("test/*_test.rb").sort.each { |f| require File.expand_path(f) }'

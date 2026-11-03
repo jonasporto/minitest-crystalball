@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Refuses a commit that leaks private details or breaks the suite.
+set -euo pipefail
+exec "$(git rev-parse --show-toplevel)/bin/check"

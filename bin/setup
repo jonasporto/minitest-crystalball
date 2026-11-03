@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# One-time setup for a fresh clone: the git hooks that enforce bin/check.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+git config core.hooksPath .githooks
+chmod +x .githooks/* bin/* exe/*
+echo "hooks: .githooks (pre-commit runs bin/check)"
+[ -f .leak-terms ] || echo "note: no .leak-terms file; bin/leak-check runs only its generic rules"

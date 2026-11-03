@@ -1,0 +1,14 @@
+# frozen_string_literal: true
+
+require_relative "test_helper"
+
+class GadgetTest < Minitest::Test
+  def test_size
+    assert_equal 3, Gadget.new.size
+  end
+
+  def test_failing_on_purpose
+    flunk "expected failure" if ENV["SAMPLE_FAIL"]
+    assert true
+  end
+end
