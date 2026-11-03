@@ -25,13 +25,23 @@ module Minitest
           "test" => "#{result.klass}##{result.name}",
           "error" => result.failures.any? { |f| f.is_a?(Minitest::UnexpectedError) }
         }
+        write
       end
 
       def report
-        File.write(@path, JSON.pretty_generate("failures" => @failures))
+        write
       end
 
       private
+
+      # After every failure, so a run that is stopped before it reports
+      # (a hung worker, a timeout) still leaves what failed; written whole and
+      # renamed, so a stop mid-write never leaves half a file.
+      def write
+        tmp = "#{@path}.tmp"
+        File.write(tmp, JSON.pretty_generate("failures" => @failures))
+        File.rename(tmp, @path)
+      end
 
       # The name the recorder gives the same test (Crystalball.test_file_resolver),
       # so a failure and the map's unit can be compared.
