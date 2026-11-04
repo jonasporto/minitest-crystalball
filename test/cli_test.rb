@@ -132,6 +132,25 @@ def test_ledger_triages_escapes_the_way_gitlab_does_and_fails_only_on_unexplaine
   assert_equal [0, 0, 4], [code, summary["unexplained_escapes"], summary["runs"]]
 end
 
+# A miss someone traced by hand (a selector bug since fixed, a flaky test
+# measured green alone) is written down beside the runs, as GitLab does with
+# the misses it triages: the escape keeps its run, and only the head and the
+# test it names take the explanation.
+def test_ledger_takes_a_written_triage_for_the_escape_it_names
+  ledger = write_ledger([
+    run_row("2026-11-04T01:00:00Z", "a", failing: ["test/f_test.rb"], escapes: ["test/f_test.rb"]),
+    run_row("2026-11-04T02:00:00Z", "b", failing: ["test/f_test.rb"], escapes: ["test/f_test.rb"]).merge("head" => "def"),
+    { "kind" => "triage", "at" => "2026-11-04T06:00:00Z", "head" => "abc", "test_file" => "test/f_test.rb",
+      "triage" => "fixed in the selector: an input added after the recording" }
+  ])
+  code, out, = cli("ledger", ledger)
+  summary = JSON.parse(out)
+
+  assert_equal ["written: fixed in the selector: an input added after the recording", "unexplained"],
+               summary["escapes"].map { |e| e["triage"] }
+  assert_equal [1, 1, 2], [code, summary["unexplained_escapes"], summary["runs"]]
+end
+
 def test_ledger_reports_recall_and_the_fallback_rate
   ledger = write_ledger([
     run_row("2026-11-04T01:00:00Z", "a", failing: %w[test/a_test.rb test/b_test.rb], escapes: ["test/b_test.rb"]),

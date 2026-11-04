@@ -193,7 +193,9 @@ module Minitest
       # Shadow-mode ledger: one row per full run with what the prediction
       # selected and what failed. A row whose "kind" is "main" is a whole run on
       # the main branch (nothing under test): it counts in no metric and serves
-      # only to explain escapes. Reports, as GitLab does for its selector, the
+      # only to explain escapes; so does a "triage" row, an escape traced by hand
+      # (its head, its test_file, and what was found). Reports, as GitLab does
+      # for its selector, the
       # recall (selective runs with failures whose selection held at least one
       # failing test), the fallback rate (runs that selected everything) and the
       # median share selected. Each escape is triaged; exits 1 only when an
@@ -201,7 +203,7 @@ module Minitest
       def ledger(argv)
         path = argv.shift or raise ArgumentError, "ledger needs the ledger file"
         all_rows = File.readlines(path).map(&:strip).reject(&:empty?).map { |line| JSON.parse(line) }
-        rows = all_rows.reject { |r| r["kind"] == "main" }
+        rows = all_rows.reject { |r| %w[main triage].include?(r["kind"]) }
         some = rows.select { |r| r["mode"] == "some" }
         escapes = rows.flat_map do |r|
           r.fetch("escapes", []).map do |e|
@@ -235,7 +237,8 @@ module Minitest
       # whole run on main, or on another branch, within two days. Another branch
       # explains it only where the test failed without escaping there (selected,
       # or a run of everything): two branches that both miss one test would
-      # otherwise explain each other and hide a real miss.
+      # otherwise explain each other and hide a real miss. Last, a triage row
+      # written for that head and test.
       def triage(escape, row, rows)
         return "empty diff: the change touched no file" if row["changed_files"] == 0
 
@@ -244,7 +247,10 @@ module Minitest
         return "also failed on main" if near.any? { |r| r["kind"] == "main" }
 
         other = near.find { |r| r["branch"] != row["branch"] }
-        other ? "also failed on another branch (#{other["branch"]})" : "unexplained"
+        return "also failed on another branch (#{other["branch"]})" if other
+
+        written = rows.find { |r| r["kind"] == "triage" && r["head"] == row["head"] && r["test_file"] == unit }
+        written ? "written: #{written["triage"]}" : "unexplained"
       end
 
       # The tests a row saw fail without escaping its selection.
