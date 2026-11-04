@@ -52,6 +52,7 @@ The predictor selects **more** when in doubt:
 | A map that does not name its recording commit, or whose commit git cannot find | everything |
 | A test file the map never recorded (added after the recording) | that file, on every prediction |
 | A test file edited between the recording and the base | that file, on every prediction |
+| An `inputs` file added or edited between the recording and the base | what it generates (the class, or the whole file when the map never recorded the class), on every prediction |
 | A test file | that file |
 | A translation file | tests that looked up a changed key |
 | A fixture file | tests that queried its table |

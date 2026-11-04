@@ -97,10 +97,46 @@ class StaleMapTest < Minitest::Test
     assert_match(/commit/, prediction.run_all_reasons.join)
   end
 
+RULES = { "inputs" => { "test/rules/*.md" => ["test/rules_test.rb#Rules::Var_{path_ident}"] } }.freeze
+
+# A rules file is a class of the runner, so the runner file is in the map
+# even when that class is not: without the drift, a rule that reached main
+# after the recording would never run on a branch that did not touch it.
+def test_an_input_added_after_the_recording_runs_what_it_generates
+  with_rules_runner
+  @repo.write("test/rules/new.md", "# New rule\n")
+  @repo.commit("a rule lands on main")
+  @repo.branch("feature")
+  @repo.write("app/other.rb", "OTHER = 2\n")
+
+  assert_includes predict(@repo, @map, RULES).tests, "test/rules_test.rb"
+end
+
+def test_an_input_edited_after_the_recording_runs_its_class
+  with_rules_runner
+  @repo.write("test/rules/old.md", "# Old rule, with a new example\n")
+  @repo.commit("a rule grows on main")
+  @repo.branch("feature")
+  @repo.write("app/other.rb", "OTHER = 2\n")
+
+  assert_equal ["test/other_test.rb", "test/rules_test.rb#Rules::Var_test_rules_old_md"],
+               predict(@repo, @map, RULES).tests
+end
+
   def test_a_map_recorded_at_the_base_selects_as_before
     @repo.branch("feature")
     @repo.write("app/models/multi.rb", SOURCE.sub("    2\n", "    3\n"))
 
     assert_equal ["test/b_test.rb"], predict(@repo, @map).tests
+  end
+  private
+
+  def with_rules_runner
+    @repo.write("test/rules_test.rb", "# runs test/rules/*.md\n")
+    @repo.write("test/rules/old.md", "# Old rule\n")
+    @recorded = @repo.commit("rules recorded")
+    @map.tests["test/rules_test.rb#Rules::Var_test_rules_old_md"] =
+      build_map({ "x" => {} }).tests["x"]
+    @map.metadata["commit"] = @recorded
   end
 end

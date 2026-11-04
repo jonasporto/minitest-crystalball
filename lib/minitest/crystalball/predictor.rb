@@ -56,7 +56,7 @@ module Minitest
 
         universe = test_universe(head)
         universe.select { |t| config.match?("always_run", t) }.each { |t| select!(t, "always_run") }
-        select_tests_the_map_does_not_describe(universe)
+        select_tests_the_map_does_not_describe(universe, head)
         also.each { |t| select!(t, "requested") }
 
         known = ->(unit) { universe.include?(self.class.file_of(unit)) }
@@ -175,8 +175,11 @@ module Minitest
       end
 
       # A test file the map has never seen, or one edited since the recording,
-      # may exercise anything: the map cannot say what, so it runs.
-      def select_tests_the_map_does_not_describe(universe)
+      # may exercise anything: the map cannot say what, so it runs. So does what
+      # an input added or edited since then generates: a rules file that reached
+      # main after the recording is a class the map never saw, in a runner file
+      # it did see.
+      def select_tests_the_map_does_not_describe(universe, head)
         recorded = map.tests.keys.map { |unit| self.class.file_of(unit) }.to_set
         universe.each do |test|
           if !recorded.include?(test)
@@ -184,6 +187,13 @@ module Minitest
           elsif @drift&.include?(test)
             select!(test, "changed since the recording")
           end
+        end
+        inputs = @drift.to_a.select { |p| config.input_tests_for(p).any? }
+        return if inputs.empty?
+
+        present = git.files(head).to_set
+        inputs.select { |p| present.include?(p) }.each do |path|
+          config.input_tests_for(path).each { |t| select!(expand_input(t, path), "input changed since the recording: #{path}") }
         end
       end
 
