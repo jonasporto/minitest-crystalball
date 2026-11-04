@@ -19,7 +19,9 @@ RSpec; not affiliated with it.
    - marks set by the test suite for dependencies nothing else sees.
    The files executed while the application booted are recorded too.
 2. **Merge.** `minitest-crystalball merge <dir>` joins the per-process records
-   into one map, keyed by test file.
+   into one map, keyed by test file. It also prints what recording cost, per
+   strategy, in seconds summed over the workers (`recording_cost_seconds` in the
+   map's metadata), so a growing suite shows where recording time goes.
 3. **Predict.** `minitest-crystalball predict --map map.json` compares the
    working tree (or `--head REV`) with the merge base of `--base` and prints
    the test files to run.
@@ -27,6 +29,14 @@ RSpec; not affiliated with it.
    failures; `minitest-crystalball compare` lists failing tests a prediction
    left out (escapes). Run both side by side for a while before trusting the
    selection alone.
+5. **Ledger.** Append one row per full run (the prediction, `compare`'s
+   `failing` and `changed_files`, the escapes) to a JSON Lines file;
+   `minitest-crystalball ledger <file>` reports the recall (selective runs with
+   failures whose selection held a failing test), the fallback rate (runs that
+   selected everything, by reason) and the median share selected. Each escape is
+   triaged: the change touched no file; the test also failed in a whole run on
+   main (a row with `"kind": "main"`); or it failed, without escaping, on
+   another branch within two days. It exits 1 only for an unexplained escape.
 
 ## Safety rules
 

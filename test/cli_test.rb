@@ -91,6 +91,62 @@ class CLITest < Minitest::Test
     assert_equal ["test/b_test.rb"], summary["escapes"].map { |e| e["test_file"] }
   end
 
+def test_compare_names_the_failing_tests_and_how_many_files_changed
+  prediction = File.join(@repo.dir, "prediction.json")
+  failures = File.join(@repo.dir, "failures.json")
+  File.write(prediction, JSON.generate("mode" => "some", "tests" => ["test/a_test.rb"], "universe_size" => 2,
+                                       "changes" => [{ "path" => "app/a.rb" }]))
+  File.write(failures, JSON.generate("failures" => [{ "test_file" => "test/a_test.rb", "test" => "A#test_x" },
+                                                    { "test_file" => "test/a_test.rb", "test" => "A#test_y" }]))
+  _, out, = cli("compare", "--prediction", prediction, "--failures", failures)
+
+  assert_equal [["test/a_test.rb"], 1], JSON.parse(out).values_at("failing", "changed_files")
+end
+
+def write_ledger(rows)
+  File.join(@repo.dir, "ledger.jsonl").tap { |path| File.write(path, rows.map { |r| JSON.generate(r) }.join("\n")) }
+end
+
+def run_row(at, branch, mode: "some", failing: [], escapes: [], changed: 3, reasons: [])
+  { "at" => at, "branch" => branch, "head" => "abc", "mode" => mode, "selected" => 1, "universe" => 4,
+    "changed_files" => changed, "failures" => failing.size, "failing" => failing,
+    "escapes" => escapes.map { |t| { "test_file" => t, "test" => "#{t}#x" } }, "run_all_reasons" => reasons }
+end
+
+def test_ledger_triages_escapes_the_way_gitlab_does_and_fails_only_on_unexplained_ones
+  ledger = write_ledger([
+    run_row("2026-11-04T01:00:00Z", "a", failing: ["test/c_test.rb"], escapes: ["test/c_test.rb"], changed: 0),
+    run_row("2026-11-04T02:00:00Z", "b", failing: ["test/d_test.rb"], escapes: ["test/d_test.rb"]),
+    { "kind" => "main", "at" => "2026-11-04T04:00:00Z", "branch" => "main", "mode" => "all",
+      "failures" => 1, "failing" => ["test/d_test.rb"], "escapes" => [] },
+    run_row("2026-11-04T03:00:00Z", "c", failing: %w[test/e_test.rb test/a_test.rb], escapes: ["test/e_test.rb"]),
+    run_row("2026-11-04T05:00:00Z", "d", mode: "all", failing: ["test/e_test.rb"], reasons: ["not in the map: x.rb"])
+  ])
+  code, out, = cli("ledger", ledger)
+  summary = JSON.parse(out)
+  triage = summary["escapes"].to_h { |e| [e["test_file"], e["triage"]] }
+
+  assert_equal "empty diff: the change touched no file", triage["test/c_test.rb"]
+  assert_equal "also failed on main", triage["test/d_test.rb"]
+  assert_equal "also failed on another branch (d)", triage["test/e_test.rb"]
+  assert_equal [0, 0, 4], [code, summary["unexplained_escapes"], summary["runs"]]
+end
+
+def test_ledger_reports_recall_and_the_fallback_rate
+  ledger = write_ledger([
+    run_row("2026-11-04T01:00:00Z", "a", failing: %w[test/a_test.rb test/b_test.rb], escapes: ["test/b_test.rb"]),
+    run_row("2026-11-04T02:00:00Z", "b", failing: ["test/b_test.rb"], escapes: ["test/b_test.rb"]),
+    run_row("2026-11-04T03:00:00Z", "c"),
+    run_row("2026-11-04T04:00:00Z", "d", mode: "all", reasons: ["not in the map: x.rb"])
+  ])
+  code, out, = cli("ledger", ledger)
+  summary = JSON.parse(out)
+
+  assert_equal({ "selective_runs_with_failures" => 2, "caught" => 1, "share" => 0.5 }, summary["recall"])
+  assert_equal({ "runs" => 1, "share" => 0.25, "reasons" => { "not in the map" => 1 } }, summary["fallback"])
+  assert_equal 1, code, "the escape on b has no other explanation"
+end
+
   def test_an_unknown_setting_is_an_error
     File.write(File.join(@repo.dir, ".crystalball.yml"), "test_glob: [x]\n")
     code, _out, err = cli("predict", "--map", @map_path, "--base", "main")

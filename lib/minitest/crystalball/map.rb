@@ -18,6 +18,7 @@ module Minitest
       # Joins the records-*.jsonl and boot-*.json files a recording wrote.
       def self.merge(dir, metadata = {})
         tests = Hash.new { |h, k| h[k] = KINDS.to_h { |kind| [kind, Set.new] }.merge("count" => 0, "lines" => {}) }
+        cost = Hash.new(0)
         Dir[File.join(dir, "records-*.jsonl")].sort.each do |file|
           File.foreach(file) do |line|
             next if line.strip.empty?
@@ -29,6 +30,7 @@ module Minitest
             row.fetch("lines", {}).each do |file, ranges|
               (entry["lines"][file] ||= Set.new).merge(LineRanges.decode(ranges))
             end
+            row.fetch("cost_us", {}).each { |name, us| cost[name] += us }
           end
         end
 
@@ -50,8 +52,15 @@ module Minitest
           end,
           boot_files: boot_files.to_a.sort,
           boot_lines: boot_lines.transform_values { |set| set.to_a.sort },
-          metadata: metadata
+          metadata: cost.empty? ? metadata : metadata.merge("recording_cost_seconds" => recording_cost(cost))
         )
+      end
+
+      # Seconds spent inside the recorder, summed over every test of every
+      # process (so over the workers, not wall time), per strategy and in all.
+      def self.recording_cost(cost_us)
+        seconds = cost_us.sort.to_h { |name, us| [name, (us / 1_000_000.0).round(1)] }
+        seconds.merge("total" => (cost_us.values.sum / 1_000_000.0).round(1))
       end
 
       def self.load(path)

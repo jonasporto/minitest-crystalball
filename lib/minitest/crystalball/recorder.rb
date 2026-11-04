@@ -28,7 +28,7 @@ module Minitest
         "file_reads" => Strategies::FileReads
       }.freeze
 
-      Record = Struct.new(:test_file, :test, :data, :lines) do
+      Record = Struct.new(:test_file, :test, :data, :lines, :cost) do
         def add(kind, value)
           data[kind] << value if value
         end
@@ -41,6 +41,7 @@ module Minitest
           { "test_file" => test_file, "test" => test }
             .merge(data.to_h { |kind, values| [kind.to_s, values.to_a.sort] })
             .merge("lines" => lines.to_h { |file, numbers| [file, LineRanges.encode(numbers)] })
+            .merge(cost && !cost.empty? ? { "cost_us" => cost.transform_values(&:round) } : {})
         end
       end
 
@@ -66,14 +67,22 @@ module Minitest
       end
 
       def record(klass, name)
-        record = Record.new(test_file_for(klass, name), "#{klass.name}##{name}", KINDS.to_h { |k| [k, Set.new] }, {})
-        @strategies.each { |s| s.before(record) }
+        record = Record.new(test_file_for(klass, name), "#{klass.name}##{name}", KINDS.to_h { |k| [k, Set.new] }, {},
+                            Hash.new(0))
+        @strategies.each { |s| timed(record, s) { s.before(record) } }
         @current = record
         yield
       ensure
         @current = nil
-        @strategies.reverse_each { |s| s.after(record) } if record
-        write(record) if record
+        if record
+          @strategies.reverse_each { |s| timed(record, s) { s.after(record) } }
+          # A line cannot carry the time spent writing it: the next test of
+          # this process carries it instead.
+          record.cost["write"] += @write_us if @write_us&.positive?
+          started = Process.clock_gettime(Process::CLOCK_MONOTONIC, :microsecond)
+          write(record)
+          @write_us = Process.clock_gettime(Process::CLOCK_MONOTONIC, :microsecond) - started
+        end
       end
 
       def add(kind, value)
@@ -89,6 +98,17 @@ module Minitest
       end
 
       private
+
+      # What recording costs, per strategy and per test, in microseconds of
+      # wall time inside the recorder: `merge` adds it up, so a suite that
+      # grows shows where the recording time goes before it hurts.
+      def timed(record, strategy)
+        started = Process.clock_gettime(Process::CLOCK_MONOTONIC, :microsecond)
+        yield
+      ensure
+        name = STRATEGIES.key(strategy.class) || strategy.class.name
+        record.cost[name] += Process.clock_gettime(Process::CLOCK_MONOTONIC, :microsecond) - started
+      end
 
       def test_file_for(klass, name)
         path = default_test_file(klass, name)

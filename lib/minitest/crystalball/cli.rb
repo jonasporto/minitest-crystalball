@@ -80,6 +80,9 @@ module Minitest
         end
         map.dump(out_path)
         @out.puts("#{map.tests.size} test files, #{map.boot_files.size} boot files -> #{out_path}")
+        if (cost = map.metadata["recording_cost_seconds"])
+          @out.puts("recording cost (seconds over all workers): " + cost.map { |name, s| "#{name} #{s}" }.join(", "))
+        end
         0
       end
 
@@ -132,7 +135,8 @@ module Minitest
         escapes = prediction["mode"] == "all" ? [] : failures.reject { |f| covered.call(f["test_file"]) }
         @out.puts(JSON.pretty_generate(
           "mode" => prediction["mode"], "selected" => selected.size, "universe" => prediction["universe_size"],
-          "failures" => failures.size, "escapes" => escapes
+          "changed_files" => prediction["changes"]&.size, "failures" => failures.size,
+          "failing" => failures.map { |f| f["test_file"] }.uniq.sort, "escapes" => escapes
         ))
         escapes.empty? ? 0 : 1
       end
@@ -187,20 +191,71 @@ module Minitest
       end
 
       # Shadow-mode ledger: one row per full run with what the prediction
-      # selected and what failed. Exits 1 when any run had an escape.
+      # selected and what failed. A row whose "kind" is "main" is a whole run on
+      # the main branch (nothing under test): it counts in no metric and serves
+      # only to explain escapes. Reports, as GitLab does for its selector, the
+      # recall (selective runs with failures whose selection held at least one
+      # failing test), the fallback rate (runs that selected everything) and the
+      # median share selected. Each escape is triaged; exits 1 only when an
+      # escape stays unexplained.
       def ledger(argv)
         path = argv.shift or raise ArgumentError, "ledger needs the ledger file"
-        rows = File.readlines(path).map(&:strip).reject(&:empty?).map { |line| JSON.parse(line) }
+        all_rows = File.readlines(path).map(&:strip).reject(&:empty?).map { |line| JSON.parse(line) }
+        rows = all_rows.reject { |r| r["kind"] == "main" }
         some = rows.select { |r| r["mode"] == "some" }
-        escapes = rows.flat_map { |r| r.fetch("escapes", []).map { |e| e.merge("run" => r.values_at("at", "branch", "head").join(" ")) } }
+        escapes = rows.flat_map do |r|
+          r.fetch("escapes", []).map do |e|
+            e.merge("run" => r.values_at("at", "branch", "head").join(" "), "triage" => triage(e, r, all_rows))
+          end
+        end
         shares = some.map { |r| r["universe"].to_i.zero? ? 0 : r["selected"].fdiv(r["universe"]) }.sort
+        failed = some.select { |r| r["failures"].to_i.positive? }
+        caught = failed.count { |r| r["failures"].to_i > r.fetch("escapes", []).size }
+        fallback = rows.reject { |r| r["mode"] == "some" }
+        unexplained = escapes.count { |e| e["triage"] == "unexplained" }
         @out.puts(JSON.pretty_generate(
-          "runs" => rows.size, "selective_runs" => some.size, "runs_with_failures" => rows.count { |r| r["failures"].to_i.positive? },
+          "runs" => rows.size, "selective_runs" => some.size,
+          "runs_with_failures" => rows.count { |r| r["failures"].to_i.positive? },
           "failures" => rows.sum { |r| r["failures"].to_i },
           "selected_share_median" => shares.empty? ? nil : shares[shares.size / 2].round(4),
-          "escapes" => escapes
+          "recall" => { "selective_runs_with_failures" => failed.size, "caught" => caught,
+                        "share" => failed.empty? ? nil : caught.fdiv(failed.size).round(4) },
+          "fallback" => { "runs" => fallback.size, "share" => rows.empty? ? nil : fallback.size.fdiv(rows.size).round(4),
+                          "reasons" => fallback.map { |r| r.fetch("run_all_reasons", []).first.to_s.split(":").first }
+                                               .tally.sort_by { |_, n| -n }.to_h },
+          "unexplained_escapes" => unexplained, "escapes" => escapes
         ))
-        escapes.empty? ? 0 : 1
+        unexplained.zero? ? 0 : 1
+      end
+
+      TRIAGE_WINDOW = 48 * 3600
+
+      # Why an escape is not the selector's, in GitLab's order of checks, or
+      # "unexplained": the change touched nothing; the same test also failed in a
+      # whole run on main, or on another branch, within two days. Another branch
+      # explains it only where the test failed without escaping there (selected,
+      # or a run of everything): two branches that both miss one test would
+      # otherwise explain each other and hide a real miss.
+      def triage(escape, row, rows)
+        return "empty diff: the change touched no file" if row["changed_files"] == 0
+
+        unit = escape["test_file"].to_s
+        near = rows.reject { |r| r.equal?(row) }.select { |r| failed_tests(r).include?(unit) && within_window?(r, row) }
+        return "also failed on main" if near.any? { |r| r["kind"] == "main" }
+
+        other = near.find { |r| r["branch"] != row["branch"] }
+        other ? "also failed on another branch (#{other["branch"]})" : "unexplained"
+      end
+
+      # The tests a row saw fail without escaping its selection.
+      def failed_tests(row)
+        row.fetch("failing", []).to_set - row.fetch("escapes", []).map { |e| e["test_file"] }
+      end
+
+      def within_window?(a, b)
+        ta = (Time.iso8601(a["at"].to_s) rescue nil)
+        tb = (Time.iso8601(b["at"].to_s) rescue nil)
+        ta.nil? || tb.nil? || (ta - tb).abs <= TRIAGE_WINDOW
       end
 
       def stats(argv)

@@ -81,6 +81,14 @@ class RecorderTest < Minitest::Test
     assert_equal ["generated/runner_test.rb"], resolved.tests.keys
   end
 
+def test_the_map_says_what_recording_cost_per_strategy
+  cost = @map.metadata.fetch("recording_cost_seconds")
+
+  assert_equal %w[coverage file_reads i18n notifications total], cost.keys.sort - ["write"]
+  assert_operator cost["total"], :>=, cost.except("total").values.sum - 0.2
+  assert(cost.values.all? { |s| s.is_a?(Numeric) && s >= 0 })
+end
+
   def test_counts_every_test
     assert_equal 1, @map.tests.fetch("test/widget_test.rb")["count"]
     assert_equal 2, @map.tests.fetch("test/gadget_test.rb")["count"]
