@@ -42,6 +42,7 @@ module Minitest
       def predict(base:, head: nil, also: [])
         base_rev = git.merge_base(base, head || "HEAD")
         changes = git.changes(base_rev, head)
+        @changed = changes.flat_map(&:paths).to_set
         @selected = Hash.new { |h, k| h[k] = [] }
         @run_all = []
         @notes = []
@@ -134,6 +135,7 @@ module Minitest
         explicit = explain_marks(change) | explain_proxies(change) | explain_inputs(change)
         explained |= explicit
         explained |= explain_from_map(change, base_rev, head, before, explicit: explicit)
+        explained ||= explain_new_file(change, head)
         return if explained
 
         if paths.any? { |p| config.match?("unmapped_ok", p) }
@@ -297,6 +299,61 @@ module Minitest
           tests.each { |t| select!(t, "touches #{path}") }
         end
         found
+      end
+
+      # A file added or removed since the recording is in no test's record, yet
+      # it reaches a test in two ways the map can follow: the test lists its
+      # directory (a recorded glob matches the path), or, for Ruby under an
+      # autoload root, something names its constant. Whatever either finds is
+      # selected; when neither finds anything, the unmapped rule decides.
+      def explain_new_file(change, head)
+        return false unless config["follow_new_files"] && (change.added? || change.deleted?)
+
+        listed = map.tests_listing(change.path)
+        listed.each { |t| select!(t, "lists the directory of #{change.path}") }
+        named = change.added? && explain_constant(change, head)
+        listed.any? || named
+      end
+
+      # The tests of every file that names the new constant. A file naming it
+      # that no test touched, and that this change does not explain on its
+      # own, is a way in the map cannot follow: everything runs.
+      def explain_constant(change, head)
+        return false unless (name = constant_for(change.path))
+
+        word = name.split("::").last
+        namers = git.grep_files(head, word, config["constant_reference_globs"])
+                    .reject { |f| f == change.path || config.match?("ignore", f) || config.match?("unmapped_ok", f) }
+        return false if namers.empty?
+
+        lost = namers.find { |f| !config.match?("test_globs", f) && map.tests_touching(f).empty? && !@changed.include?(f) }
+        if lost
+          run_all!("#{lost} names #{word} (#{change.path}) and no test touched it")
+          return true
+        end
+
+        namers.each do |f|
+          select!(f, "names #{word} (#{change.path})") if config.match?("test_globs", f)
+          map.tests_touching(f).each { |t| select!(t, "touches #{f}, which names #{word} (#{change.path})") }
+        end
+        note("#{change.path}: #{name}, named in #{namers.size} file(s)")
+        true
+      end
+
+      # app/models/fence/tail.rb -> "Fence::Tail" under the root app/models
+      # (the longest autoload root the path is in); nil outside them or for a
+      # file that is not Ruby. Acronym inflections are not known here: a name
+      # spelled otherwise is found nowhere, and the unmapped rule decides.
+      def constant_for(path)
+        return nil unless path.end_with?(".rb")
+
+        parts = path.delete_suffix(".rb").split("/")
+        cut = (1...parts.size).reverse_each.find do |i|
+          config["autoload_roots"].any? { |root| Config.glob_match?(root, parts.first(i).join("/")) }
+        end
+        return nil unless cut
+
+        parts.drop(cut).map { |part| part.split("_").map(&:capitalize).join }.join("::")
       end
 
       # A Ruby file whose recorded lines never include a method body ran only

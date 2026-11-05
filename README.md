@@ -47,6 +47,7 @@ The predictor selects **more** when in doubt:
 | A file in `full_suite_on` | everything |
 | A file executed during boot | everything (`boot_files: run_all`) |
 | A file the map does not know | everything (`unmapped: run_all`), unless it matches `unmapped_ok` |
+| A file added or removed after the recording, with `follow_new_files: true` | tests whose recorded directory listings (`Dir.glob`, `Dir[]`, `Dir.children`) match it; for Ruby under `autoload_roots`, the tests of every file naming its constant, and everything when a file naming it is one no test touched; nothing found leaves it to `unmapped` |
 | More than `max_changed_files` files | everything |
 | A locale file that does not parse | everything |
 | A map that does not name its recording commit, or whose commit git cannot find | everything |
@@ -102,6 +103,8 @@ test_globs: ["test/**/*_test.rb"]
 full_suite_on: ["Gemfile.lock", "test/test_helper.rb", "db/migrate/**", ".crystalball.yml"]
 always_run: ["test/lib/conventions_test.rb"]
 unmapped_ok: ["app/javascript/**"]
+follow_new_files: true
+autoload_roots: ["app/*", "app/*/concerns"]   # where a path names its constant
 marks:
   renderer: ["vendor/renderer/**"]
 proxies:

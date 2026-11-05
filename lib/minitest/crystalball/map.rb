@@ -8,9 +8,10 @@ module Minitest
   module Crystalball
     # The test map: for each test file, the project files it executed, the
     # templates it rendered, the translation keys and tables it used, the files
-    # it read and the marks it carries; plus the files executed during boot.
+    # it read, the directories it listed and the marks it carries; plus the
+    # files executed during boot.
     class Map
-      KINDS = %w[files templates keys tables reads marks].freeze
+      KINDS = %w[files templates keys tables reads marks globs].freeze
       VERSION = 1
 
       attr_reader :tests, :boot_files, :boot_lines, :metadata
@@ -125,6 +126,14 @@ module Minitest
           text = tests.dig(test, "lines", path)
           text && ranges.any? { |range| LineRanges.intersect?(text, range) }
         end.to_set
+      end
+
+      # Test files that listed a directory `path` falls in (a recorded glob
+      # pattern matches it): a file added there later is one they pick up.
+      def tests_listing(path)
+        index.fetch("globs").each_with_object(Set.new) do |(pattern, tests), acc|
+          acc.merge(tests) if File.fnmatch?(pattern, path, File::FNM_PATHNAME | File::FNM_EXTGLOB)
+        end
       end
 
       def known_path?(path)

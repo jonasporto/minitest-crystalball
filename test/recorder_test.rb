@@ -52,6 +52,15 @@ class RecorderTest < Minitest::Test
     assert_empty @map.tests.fetch("test/gadget_test.rb")["marks"]
   end
 
+  # The runner's own Dir.glob of the test files happens before any test, so
+  # no test carries it.
+  def test_directory_listings_are_recorded_as_patterns
+    gadget = @map.tests.fetch("test/gadget_test.rb")
+
+    assert_equal ["config/*.yml", "lib/*"], gadget["globs"]
+    assert_empty @map.tests.fetch("test/widget_test.rb")["globs"]
+  end
+
   def test_boot_files_are_what_ran_before_the_first_test
     assert_includes @map.boot_files, "config/boot.rb"
     refute_includes @map.boot_files, "lib/widget.rb"
@@ -84,13 +93,13 @@ class RecorderTest < Minitest::Test
 def test_the_map_says_what_recording_cost_per_strategy
   cost = @map.metadata.fetch("recording_cost_seconds")
 
-  assert_equal %w[coverage file_reads i18n notifications total], cost.keys.sort - ["write"]
+  assert_equal %w[coverage dir_globs file_reads i18n notifications total], cost.keys.sort - ["write"]
   assert_operator cost["total"], :>=, cost.except("total").values.sum - 0.2
   assert(cost.values.all? { |s| s.is_a?(Numeric) && s >= 0 })
 end
 
   def test_counts_every_test
     assert_equal 1, @map.tests.fetch("test/widget_test.rb")["count"]
-    assert_equal 2, @map.tests.fetch("test/gadget_test.rb")["count"]
+    assert_equal 3, @map.tests.fetch("test/gadget_test.rb")["count"]
   end
 end

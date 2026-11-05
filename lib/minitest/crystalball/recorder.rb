@@ -9,6 +9,7 @@ require_relative "strategies/coverage"
 require_relative "strategies/notifications"
 require_relative "strategies/i18n_keys"
 require_relative "strategies/file_reads"
+require_relative "strategies/dir_globs"
 
 module Minitest
   module Crystalball
@@ -19,13 +20,14 @@ module Minitest
     # process-wide: work a test triggers in another thread of the same process
     # (an embedded server) is attributed to it too.
     class Recorder
-      KINDS = %i[files templates keys tables reads marks].freeze
+      KINDS = %i[files templates keys tables reads marks globs].freeze
 
       STRATEGIES = {
         "coverage" => Strategies::Coverage,
         "notifications" => Strategies::Notifications,
         "i18n" => Strategies::I18nKeys,
-        "file_reads" => Strategies::FileReads
+        "file_reads" => Strategies::FileReads,
+        "dir_globs" => Strategies::DirGlobs
       }.freeze
 
       Record = Struct.new(:test_file, :test, :data, :lines, :cost) do

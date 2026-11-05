@@ -39,6 +39,20 @@ module Minitest
         # (coverage cannot see them): point them at the Ruby file that spawns
         # the subprocess.
         "proxies" => {},
+        # Follow a file added or removed after the recording instead of running
+        # everything: the tests whose recorded directory listings (globs) match
+        # it, and for Ruby under autoload_roots, the tests of the files naming
+        # its constant. Off: such a file is left to the unmapped rule.
+        "follow_new_files" => false,
+        # Directories whose Ruby files define a constant named by their path
+        # (Zeitwerk: under "app/*", app/models/fence/tail.rb is Fence::Tail). A
+        # Ruby file added there after the recording selects the tests of every
+        # file that names its constant; nothing naming it, or a file naming it
+        # that the map does not know, leaves the unmapped rule to decide.
+        # Empty: added Ruby files are left to that rule.
+        "autoload_roots" => [],
+        # Where a constant can be named (git pathspecs).
+        "constant_reference_globs" => ["*.rb", "*.erb", "*.rake", "*.builder", "*.jbuilder"],
         # What to do with a change to a file executed during boot, and with a
         # change the map cannot place: "run_all" (safe) or "ignore".
         "boot_files" => "run_all",

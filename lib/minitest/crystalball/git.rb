@@ -95,6 +95,19 @@ module Minitest
         status.success? ? out : nil
       end
 
+      # Files at `rev` (the working tree when nil, untracked included) that
+      # contain `word` as a whole word, among `pathspecs`.
+      def grep_files(rev, word, pathspecs)
+        args = ["grep", "-l", "-w", "-F", "-e", word]
+        args << (rev || "--untracked")
+        args += ["--", *pathspecs]
+        out, err, status = Open3.capture3("git", *args, chdir: dir)
+        return [] if status.exitstatus == 1
+        raise Error, "git #{args.join(' ')}: #{err.strip}" unless status.success?
+
+        out.lines.map { |line| line.strip.delete_prefix("#{rev}:") }
+      end
+
       private
 
       def parse_status(line)
