@@ -229,9 +229,13 @@ module Minitest
       def explain_fixture(change)
         return false unless config.match?("fixture_globs", change.path)
 
+        # No test queried a table of that name: the file may be read as a file
+        # (test/fixtures/files/…), so its name explains nothing and the map or
+        # the unmapped rule decides.
         table = fixture_table(change.path)
-        map.tests_with("tables", table).each { |t| select!(t, "fixture table #{table}") }
-        true
+        tests = map.tests_with("tables", table)
+        tests.each { |t| select!(t, "fixture table #{table}") }
+        tests.any?
       end
 
       def explain_schema(change, before, after)

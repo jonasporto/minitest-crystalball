@@ -186,6 +186,16 @@ class PredictorTest < Minitest::Test
     assert_equal ["test/models/widget_test.rb"], predict(@repo, @map, CONFIG).tests
   end
 
+  # A YAML under the fixtures folder that no test queried as a table may be
+  # read as a file (test/fixtures/files/…): it is not explained by its name.
+  def test_a_fixture_no_test_queried_as_a_table_is_not_explained_by_its_name
+    @repo.write("test/fixtures/files/brands/plans.yml", "free:\n  size: 1\n")
+    p = predict(@repo, @map, CONFIG)
+
+    assert_equal "all", p.mode
+    assert_includes p.run_all_reasons, "not in the map: test/fixtures/files/brands/plans.yml"
+  end
+
   def test_a_schema_change_selects_the_tests_of_the_changed_tables_only
     @repo.write("db/schema.rb", SCHEMA.sub('t.string "title"', "t.string \"title\"\n    t.integer \"rank\""))
 
