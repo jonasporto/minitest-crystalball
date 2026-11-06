@@ -77,7 +77,20 @@ class RecorderTest < Minitest::Test
     back = Minitest::Crystalball::Map.load(path)
 
     assert_equal @map.data_loads("config/flags.yml"), back.data_loads("config/flags.yml")
+    assert_equal @map.load_lines, back.load_lines
     assert_equal "recorded", back.metadata["data_loads"]
+  end
+
+  # A helper's module body runs while the test files load, outside any test:
+  # those lines are kept apart, since no test carries them. Its method bodies
+  # run inside the tests that call them.
+  def test_lines_run_while_the_test_files_loaded_are_kept_apart
+    helper = "test/support/sample_helper.rb"
+
+    assert_includes @map.load_lines.fetch(helper), 4
+    refute_includes @map.load_lines.fetch(helper), 7
+    assert_includes Minitest::Crystalball::LineRanges.decode(@map.tests.fetch("test/gadget_test.rb")["lines"].fetch(helper)), 7
+    refute_includes @map.load_lines.keys, "config/boot.rb"
   end
 
   def test_boot_files_are_what_ran_before_the_first_test

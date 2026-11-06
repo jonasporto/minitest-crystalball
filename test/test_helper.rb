@@ -53,13 +53,13 @@ end
 
 module PredictorHelpers
   # A map from a compact description: { "test/a_test.rb" => { "files" => [...] } }
-  def build_map(tests, boot_files: [], boot_lines: {}, boot_data_loads: {}, metadata: {})
+  def build_map(tests, boot_files: [], boot_lines: {}, boot_data_loads: {}, metadata: {}, load_lines: {})
     full = tests.transform_values do |entry|
       Minitest::Crystalball::Map::KINDS.to_h { |k| [k, entry.fetch(k, [])] }.merge("count" => 1)
                                        .merge(entry.slice("lines"))
     end
     Minitest::Crystalball::Map.new(tests: full, boot_files: boot_files | boot_lines.keys, boot_lines: boot_lines,
-                                   boot_data_loads: boot_data_loads, metadata: metadata)
+                                   boot_data_loads: boot_data_loads, metadata: metadata, load_lines: load_lines)
   end
 
   # A map without a commit is taken as recorded at main. A real recording

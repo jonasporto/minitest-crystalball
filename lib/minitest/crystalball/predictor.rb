@@ -121,6 +121,11 @@ module Minitest
           note("boot file, no boot-time line changed: #{boot}")
         end
 
+        if config["boot_files"] == "run_all" && (loaded = paths.find { |p| map.load_lines.key?(p) }) &&
+           changes_lines?(change, map.load_lines[loaded], base_rev, head)
+          return run_all!("load-time line of #{loaded}: it ran while the test files loaded, outside any test")
+        end
+
         before = change.added? ? nil : git.show(base_rev, change.old_path || change.path)
         after = change.deleted? ? nil : git.show(head, change.path)
 
@@ -155,12 +160,17 @@ module Minitest
       # touches a line that ran at boot (a class body, a method definition).
       # Without line data, or for anything but an in-place edit, assume it does.
       def boot_time_change?(change, path, base_rev, head)
-        boot_lines = map.boot_lines[path]
-        return true if boot_lines.nil? || boot_lines.empty? || change.status != "M"
+        changes_lines?(change, map.boot_lines[path], base_rev, head)
+      end
+
+      # Whether the change touches any of `lines` (old line numbers). An edit
+      # git cannot place, a removal or a rename counts as touching them.
+      def changes_lines?(change, lines, base_rev, head)
+        return true if lines.nil? || lines.empty? || change.status != "M"
         return true unless (rev = line_base(change.path, base_rev))
 
         changed = git.changed_old_lines(rev, head, change.path)
-        changed.empty? || changed.any? { |n| boot_lines.include?(n) }
+        changed.empty? || changed.any? { |n| lines.include?(n) }
       end
 
       # What changed between the commit the map was recorded at and the base:

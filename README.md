@@ -46,6 +46,7 @@ The predictor selects **more** when in doubt:
 |---|---|
 | A file in `full_suite_on` | everything |
 | A file executed during boot | everything (`boot_files: run_all`) |
+| A line that ran while the test files loaded, outside any test (a helper's module body, a constant, a `setup do` registered at include time) | everything (`boot_files: run_all`); a change inside one of its methods selects the tests that ran it |
 | A file the map does not know | everything (`unmapped: run_all`), unless it matches `unmapped_ok` |
 | A file added or removed after the recording, with `follow_new_files: true` | tests whose recorded directory listings (`Dir.glob`, `Dir[]`, `Dir.children`) match it; for Ruby under `autoload_roots`, the tests of every file naming its constant, and everything when a file naming it is one no test touched; nothing found leaves it to `unmapped` |
 | A file matching `data_files` (YAML, JSON read once and kept in memory) | tests that ran the method whose line loaded it, plus tests that read it themselves; everything when it was loaded while booting, outside a method, by nothing the recording saw, or when the recording could not see data loads |
@@ -128,7 +129,9 @@ minitest-crystalball predict --map tmp/crystalball-map.json --base origin/main -
 ## Known limits
 
 - A class body (associations, validations, constants) runs once, when the class
-  is first loaded; only the test that loaded it records those lines.
+  is first loaded; only the test that loaded it records those lines. Lines that
+  ran while the test files loaded (before the first test) are kept apart, and a
+  change to one runs everything.
 - Work done in a subprocess is invisible to coverage; use a mark.
 - A data file's values copied somewhere else after the load (into a constant
   of another class, a cache) reach tests that never run the loading method.

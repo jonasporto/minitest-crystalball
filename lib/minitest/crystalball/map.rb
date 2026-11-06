@@ -39,12 +39,14 @@ module Minitest
         boot_files = Set.new
         boot_lines = Hash.new { |h, k| h[k] = Set.new }
         boot_data_loads = Hash.new { |h, k| h[k] = Set.new }
+        load_lines = Hash.new { |h, k| h[k] = Set.new }
         statuses = Set.new
         Dir[File.join(dir, "boot-*.json")].each do |f|
           data = JSON.parse(File.read(f))
           boot_files.merge(data.fetch("boot_files", []))
           data.fetch("boot_lines", {}).each { |path, numbers| boot_lines[path].merge(numbers) }
           data.fetch("data_loads", {}).each { |path, sites| boot_data_loads[path].merge(sites) }
+          data.fetch("load_lines", {}).each { |path, numbers| load_lines[path].merge(numbers) }
           statuses << data["data_loads_status"] if data.key?("data_loads_status")
         end
         # One process that could not see every load makes the whole map's
@@ -63,6 +65,7 @@ module Minitest
           boot_files: boot_files.to_a.sort,
           boot_lines: boot_lines.transform_values { |set| set.to_a.sort },
           boot_data_loads: boot_data_loads.transform_values { |set| set.to_a.sort },
+          load_lines: load_lines.transform_values { |set| set.to_a.sort },
           metadata: cost.empty? ? metadata : metadata.merge("recording_cost_seconds" => recording_cost(cost))
         )
       end
@@ -82,16 +85,17 @@ module Minitest
 
         new(tests: data.fetch("tests"), boot_files: data.fetch("boot_files", []),
             boot_lines: data.fetch("boot_lines", {}), boot_data_loads: data.fetch("boot_data_loads", {}),
-            metadata: data.fetch("metadata", {}))
+            load_lines: data.fetch("load_lines", {}), metadata: data.fetch("metadata", {}))
       end
 
-      attr_reader :boot_data_loads
+      attr_reader :boot_data_loads, :load_lines
 
-      def initialize(tests:, boot_files: [], boot_lines: {}, boot_data_loads: {}, metadata: {})
+      def initialize(tests:, boot_files: [], boot_lines: {}, boot_data_loads: {}, load_lines: {}, metadata: {})
         @tests = tests
         @boot_files = Set.new(boot_files)
         @boot_lines = boot_lines.transform_values { |numbers| Set.new(numbers) }
         @boot_data_loads = boot_data_loads.transform_values { |sites| Set.new(sites) }
+        @load_lines = load_lines.transform_values { |numbers| Set.new(numbers) }
         @metadata = metadata
         @index = nil
       end
@@ -103,7 +107,8 @@ module Minitest
       def to_h
         { "version" => VERSION, "metadata" => metadata, "boot_files" => boot_files.to_a.sort,
           "boot_lines" => boot_lines.transform_values { |set| set.to_a.sort },
-          "boot_data_loads" => boot_data_loads.transform_values { |set| set.to_a.sort }, "tests" => tests }
+          "boot_data_loads" => boot_data_loads.transform_values { |set| set.to_a.sort },
+          "load_lines" => load_lines.transform_values { |set| set.to_a.sort }, "tests" => tests }
       end
 
       # Test files whose recorded `kind` contains `value`.

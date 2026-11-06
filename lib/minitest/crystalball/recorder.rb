@@ -65,7 +65,8 @@ module Minitest
       def start!
         FileUtils.mkdir_p(output_dir)
         @strategies.each(&:install!)
-        write_boot(Crystalball.boot_lines || Strategies::Coverage.executed_lines(paths))
+        boot = Crystalball.boot_lines || Strategies::Coverage.executed_lines(paths)
+        write_boot(boot, Crystalball.boot_lines ? lines_since(boot) : {})
         self
       end
 
@@ -147,9 +148,21 @@ module Minitest
       # The files executed during boot, with the lines that ran: a later change
       # to one of those lines (a class body, a method definition) can affect
       # every test; a change to other lines (a method body) cannot.
-      def write_boot(lines)
+      def write_boot(lines, load_lines)
         File.write(File.join(output_dir, "boot-#{Process.pid}.json"),
-                   JSON.generate({ "boot_files" => lines.keys.sort, "boot_lines" => lines.sort.to_h }.merge(data_loads)))
+                   JSON.generate({ "boot_files" => lines.keys.sort, "boot_lines" => lines.sort.to_h,
+                                   "load_lines" => load_lines.sort.to_h }.merge(data_loads)))
+      end
+
+      # The lines that ran after the boot snapshot and before the first test:
+      # while the test files and what they require loaded (a helper's module
+      # body, a constant, a `setup do` registered at include time). No test
+      # carries them, so the predictor runs everything when one changes.
+      def lines_since(boot)
+        Strategies::Coverage.executed_lines(paths).each_with_object({}) do |(file, numbers), out|
+          extra = numbers - boot.fetch(file, [])
+          out[file] = extra.sort if extra.any?
+        end
       end
 
       # The data files loaded while booting, and whether every load could be
