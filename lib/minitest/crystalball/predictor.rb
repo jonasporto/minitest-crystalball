@@ -121,7 +121,8 @@ module Minitest
           note("boot file, no boot-time line changed: #{boot}")
         end
 
-        if config["boot_files"] == "run_all" && (loaded = paths.find { |p| map.load_lines.key?(p) }) &&
+        if config["boot_files"] == "run_all" &&
+           (loaded = paths.find { |p| config.match?("load_line_files", p) && map.load_lines.key?(p) }) &&
            changes_lines?(change, map.load_lines[loaded], base_rev, head)
           return run_all!("load-time line of #{loaded}: it ran while the test files loaded, outside any test")
         end

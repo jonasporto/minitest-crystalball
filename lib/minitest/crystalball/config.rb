@@ -64,6 +64,14 @@ module Minitest
         "autoload_roots" => [],
         # Where a constant can be named (git pathspecs).
         "constant_reference_globs" => ["*.rb", "*.erb", "*.rake", "*.builder", "*.jbuilder"],
+        # Files whose load-time lines (what ran while the test files loaded,
+        # outside any test: a helper's module body, a constant, a `setup do`)
+        # run everything when changed; changes inside their methods select the
+        # tests that ran them. For test support code taken out of
+        # full_suite_on. Application files keep the map's own rules: their
+        # class bodies load while the test files load too, and treating those
+        # as load-time made every new method run everything.
+        "load_line_files" => [],
         # What to do with a change to a file executed during boot, and with a
         # change the map cannot place: "run_all" (safe) or "ignore".
         "boot_files" => "run_all",
