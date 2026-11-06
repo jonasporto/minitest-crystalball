@@ -10,6 +10,7 @@ require_relative "strategies/notifications"
 require_relative "strategies/i18n_keys"
 require_relative "strategies/file_reads"
 require_relative "strategies/dir_globs"
+require_relative "strategies/data_loads"
 
 module Minitest
   module Crystalball
@@ -20,7 +21,7 @@ module Minitest
     # process-wide: work a test triggers in another thread of the same process
     # (an embedded server) is attributed to it too.
     class Recorder
-      KINDS = %i[files templates keys tables reads marks globs].freeze
+      KINDS = %i[files templates keys tables reads marks globs loads].freeze
 
       STRATEGIES = {
         "coverage" => Strategies::Coverage,
@@ -148,7 +149,16 @@ module Minitest
       # every test; a change to other lines (a method body) cannot.
       def write_boot(lines)
         File.write(File.join(output_dir, "boot-#{Process.pid}.json"),
-                   JSON.generate("boot_files" => lines.keys.sort, "boot_lines" => lines.sort.to_h))
+                   JSON.generate({ "boot_files" => lines.keys.sort, "boot_lines" => lines.sort.to_h }.merge(data_loads)))
+      end
+
+      # The data files loaded while booting, and whether every load could be
+      # seen; nothing when nobody asked to watch them.
+      def data_loads
+        return {} unless Strategies::DataLoads.watching?
+
+        why = Strategies::DataLoads.incomplete
+        { "data_loads" => Strategies::DataLoads.boot_loads, "data_loads_status" => why ? "incomplete: #{why}" : "recorded" }
       end
     end
 

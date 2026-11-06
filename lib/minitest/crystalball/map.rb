@@ -8,10 +8,11 @@ module Minitest
   module Crystalball
     # The test map: for each test file, the project files it executed, the
     # templates it rendered, the translation keys and tables it used, the files
-    # it read, the directories it listed and the marks it carries; plus the
-    # files executed during boot.
+    # it read, the directories it listed, the data files it loaded (with the
+    # line that loaded each) and the marks it carries; plus the files executed
+    # during boot and the data files loaded then.
     class Map
-      KINDS = %w[files templates keys tables reads marks globs].freeze
+      KINDS = %w[files templates keys tables reads marks globs loads].freeze
       VERSION = 1
 
       attr_reader :tests, :boot_files, :boot_lines, :metadata
@@ -37,11 +38,19 @@ module Minitest
 
         boot_files = Set.new
         boot_lines = Hash.new { |h, k| h[k] = Set.new }
+        boot_data_loads = Hash.new { |h, k| h[k] = Set.new }
+        statuses = Set.new
         Dir[File.join(dir, "boot-*.json")].each do |f|
           data = JSON.parse(File.read(f))
           boot_files.merge(data.fetch("boot_files", []))
           data.fetch("boot_lines", {}).each { |path, numbers| boot_lines[path].merge(numbers) }
+          data.fetch("data_loads", {}).each { |path, sites| boot_data_loads[path].merge(sites) }
+          statuses << data["data_loads_status"] if data.key?("data_loads_status")
         end
+        # One process that could not see every load makes the whole map's
+        # data loads incomplete.
+        status = statuses.find { |s| s != "recorded" } || statuses.first
+        metadata = metadata.merge("data_loads" => status) if status
 
         new(
           tests: tests.transform_values do |e|
@@ -53,6 +62,7 @@ module Minitest
           end,
           boot_files: boot_files.to_a.sort,
           boot_lines: boot_lines.transform_values { |set| set.to_a.sort },
+          boot_data_loads: boot_data_loads.transform_values { |set| set.to_a.sort },
           metadata: cost.empty? ? metadata : metadata.merge("recording_cost_seconds" => recording_cost(cost))
         )
       end
@@ -71,13 +81,17 @@ module Minitest
         end
 
         new(tests: data.fetch("tests"), boot_files: data.fetch("boot_files", []),
-            boot_lines: data.fetch("boot_lines", {}), metadata: data.fetch("metadata", {}))
+            boot_lines: data.fetch("boot_lines", {}), boot_data_loads: data.fetch("boot_data_loads", {}),
+            metadata: data.fetch("metadata", {}))
       end
 
-      def initialize(tests:, boot_files: [], boot_lines: {}, metadata: {})
+      attr_reader :boot_data_loads
+
+      def initialize(tests:, boot_files: [], boot_lines: {}, boot_data_loads: {}, metadata: {})
         @tests = tests
         @boot_files = Set.new(boot_files)
         @boot_lines = boot_lines.transform_values { |numbers| Set.new(numbers) }
+        @boot_data_loads = boot_data_loads.transform_values { |sites| Set.new(sites) }
         @metadata = metadata
         @index = nil
       end
@@ -88,7 +102,8 @@ module Minitest
 
       def to_h
         { "version" => VERSION, "metadata" => metadata, "boot_files" => boot_files.to_a.sort,
-          "boot_lines" => boot_lines.transform_values { |set| set.to_a.sort }, "tests" => tests }
+          "boot_lines" => boot_lines.transform_values { |set| set.to_a.sort },
+          "boot_data_loads" => boot_data_loads.transform_values { |set| set.to_a.sort }, "tests" => tests }
       end
 
       # Test files whose recorded `kind` contains `value`.
@@ -134,6 +149,17 @@ module Minitest
         index.fetch("globs").each_with_object(Set.new) do |(pattern, tests), acc|
           acc.merge(tests) if File.fnmatch?(pattern, path, File::FNM_PATHNAME | File::FNM_EXTGLOB)
         end
+      end
+
+      # The lines that loaded data file `path`: inside tests ("sites") and
+      # while booting or loading the test files ("boot"), each "file:line".
+      def data_loads(path)
+        @data_loads_index ||= index.fetch("loads").each_with_object(Hash.new { |h, k| h[k] = Set.new }) do |(value, _), acc|
+          file, site = value.split("\t", 2)
+          acc[file] << site if site
+        end
+        { "sites" => @data_loads_index.fetch(path, Set.new).to_a.sort,
+          "boot" => boot_data_loads.fetch(path, Set.new).to_a.sort }
       end
 
       def known_path?(path)

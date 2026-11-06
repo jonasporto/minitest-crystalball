@@ -16,6 +16,14 @@ module Minitest
 
       class Error < StandardError; end
 
+      # What a git hook exports to the commands it runs. Each command here
+      # names its repository by `dir`; inherited, these would point it at the
+      # hook's repository instead (2026-11-05: the suite, run from a
+      # worktree's pre-commit hook, re-initialised and committed into the
+      # real repository).
+      HOOK_ENV = %w[GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
+                    GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX].to_h { |name| [name, nil] }.freeze
+
       attr_reader :dir
 
       def initialize(dir = Dir.pwd)
@@ -91,7 +99,7 @@ module Minitest
           return File.file?(full) ? File.read(full) : nil
         end
 
-        out, _err, status = Open3.capture3("git", "show", "#{rev}:#{path}", chdir: dir)
+        out, _err, status = Open3.capture3(HOOK_ENV, "git", "show", "#{rev}:#{path}", chdir: dir)
         status.success? ? out : nil
       end
 
@@ -101,7 +109,7 @@ module Minitest
         args = ["grep", "-l", "-w", "-F", "-e", word]
         args << (rev || "--untracked")
         args += ["--", *pathspecs]
-        out, err, status = Open3.capture3("git", *args, chdir: dir)
+        out, err, status = Open3.capture3(HOOK_ENV, "git", *args, chdir: dir)
         return [] if status.exitstatus == 1
         raise Error, "git #{args.join(' ')}: #{err.strip}" unless status.success?
 
@@ -122,7 +130,7 @@ module Minitest
       end
 
       def run(*args)
-        out, err, status = Open3.capture3("git", *args, chdir: dir)
+        out, err, status = Open3.capture3(HOOK_ENV, "git", *args, chdir: dir)
         raise Error, "git #{args.join(' ')}: #{err.strip}" unless status.success?
 
         out

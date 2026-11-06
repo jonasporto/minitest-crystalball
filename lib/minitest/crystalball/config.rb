@@ -39,6 +39,13 @@ module Minitest
         # (coverage cannot see them): point them at the Ruby file that spawns
         # the subprocess.
         "proxies" => {},
+        # Data files read once and kept in memory (YAML, JSON configuration).
+        # A change selects the tests that ran the method whose line loaded the
+        # file (recorded with Minitest::Crystalball.watch_data_loads!), plus
+        # the tests that read it themselves. A file loaded while booting,
+        # outside a method, or by nothing the recording saw runs everything.
+        # full_suite_on wins over this list.
+        "data_files" => [],
         # Follow a file added or removed after the recording instead of running
         # everything: the tests whose recorded directory listings (globs) match
         # it, and for Ruby under autoload_roots, the tests of the files naming

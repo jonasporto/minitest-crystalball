@@ -113,6 +113,8 @@ module Minitest
           return
         end
 
+        return explain_data_file(change) if paths.any? { |p| config.match?("data_files", p) }
+
         if config["boot_files"] == "run_all" && (boot = paths.find { |p| map.boot_files.include?(p) })
           return run_all!("boot file: #{boot}") if boot_time_change?(change, boot, base_rev, head)
 
@@ -299,6 +301,33 @@ module Minitest
           tests.each { |t| select!(t, "touches #{path}") }
         end
         found
+      end
+
+      # A data file's values reach the tests that run the method that loaded
+      # it, however many times the value is used after the first read. Every
+      # step that cannot be shown from the recording runs everything.
+      def explain_data_file(change)
+        path = change.path
+        status = map.metadata["data_loads"]
+        unless status == "recorded"
+          return run_all!("#{path} is a data file, and the recording could not see data loads (#{status || 'not watched'})")
+        end
+
+        loads = map.data_loads(path)
+        if (boot = loads["boot"].first)
+          return run_all!("#{path} is loaded while the app boots (#{boot}): its values can live anywhere")
+        end
+        return run_all!("#{path} is a data file no recorded load reached") if loads["sites"].empty?
+
+        loads["sites"].each do |site|
+          file, line = site.split(/:(?=\d+\z)/)
+          body = MethodRanges.enclosing(MethodRanges.bodies(git.show(@recorded, file)), [line.to_i])&.first
+          return run_all!("#{path} is loaded outside a method (#{site})") unless body
+
+          map.tests_running(file, [body]).each { |t| select!(t, "runs #{site}, which loads #{path}") }
+        end
+        map.tests_touching(path).each { |t| select!(t, "reads #{path}") }
+        note("#{path}: data file, loaded at #{loads['sites'].join(', ')}")
       end
 
       # A file added or removed since the recording is in no test's record, yet

@@ -18,7 +18,7 @@ class LeakCheckTest < Minitest::Test
   end
 
   def run_check(env = {})
-    Open3.capture2e(env, RbConfig.ruby, SCRIPT, @repo.dir)
+    Open3.capture2e(Minitest::Crystalball::Git::HOOK_ENV.merge(env), RbConfig.ruby, SCRIPT, @repo.dir)
   end
 
   def test_a_clean_repository_passes

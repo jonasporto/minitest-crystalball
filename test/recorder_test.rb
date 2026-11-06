@@ -61,6 +61,25 @@ class RecorderTest < Minitest::Test
     assert_empty @map.tests.fetch("test/widget_test.rb")["globs"]
   end
 
+  # A data file loaded inside a test is credited to the line that loaded it;
+  # one loaded while booting is marked so, since its values can end up
+  # anywhere. The test that triggered the load carries it too.
+  def test_data_loads_are_recorded_with_the_line_that_loaded_them
+    assert_equal({ "sites" => ["lib/catalog.rb:7", "lib/widget.rb:5"], "boot" => [] }, @map.data_loads("config/labels.yml"))
+    assert_equal({ "sites" => [], "boot" => ["config/boot.rb:8"] }, @map.data_loads("config/flags.yml"))
+    assert_equal "recorded", @map.metadata["data_loads"]
+    assert_includes @map.tests.fetch("test/catalog_test.rb")["loads"], "config/labels.yml\tlib/catalog.rb:7"
+  end
+
+  def test_a_map_written_and_read_back_keeps_the_data_loads
+    path = File.join(@dir, "map.json")
+    @map.dump(path)
+    back = Minitest::Crystalball::Map.load(path)
+
+    assert_equal @map.data_loads("config/flags.yml"), back.data_loads("config/flags.yml")
+    assert_equal "recorded", back.metadata["data_loads"]
+  end
+
   def test_boot_files_are_what_ran_before_the_first_test
     assert_includes @map.boot_files, "config/boot.rb"
     refute_includes @map.boot_files, "lib/widget.rb"

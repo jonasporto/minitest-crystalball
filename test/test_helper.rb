@@ -40,7 +40,7 @@ class GitRepo
   end
 
   def git(*args)
-    out, err, status = Open3.capture3("git", *args, chdir: dir)
+    out, err, status = Open3.capture3(Minitest::Crystalball::Git::HOOK_ENV, "git", *args, chdir: dir)
     raise "git #{args.join(' ')}: #{err}" unless status.success?
 
     out
@@ -53,11 +53,13 @@ end
 
 module PredictorHelpers
   # A map from a compact description: { "test/a_test.rb" => { "files" => [...] } }
-  def build_map(tests, boot_files: [], boot_lines: {})
+  def build_map(tests, boot_files: [], boot_lines: {}, boot_data_loads: {}, metadata: {})
     full = tests.transform_values do |entry|
       Minitest::Crystalball::Map::KINDS.to_h { |k| [k, entry.fetch(k, [])] }.merge("count" => 1)
+                                       .merge(entry.slice("lines"))
     end
-    Minitest::Crystalball::Map.new(tests: full, boot_files: boot_files | boot_lines.keys, boot_lines: boot_lines)
+    Minitest::Crystalball::Map.new(tests: full, boot_files: boot_files | boot_lines.keys, boot_lines: boot_lines,
+                                   boot_data_loads: boot_data_loads, metadata: metadata)
   end
 
   # A map without a commit is taken as recorded at main. A real recording

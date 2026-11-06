@@ -37,6 +37,17 @@ module Minitest
         Coverage.start(lines: true) unless Coverage.running?
       end
 
+      # Starts noting which line of the project loads each data file (YAML,
+      # JSON...): call it before the application boots, next to
+      # start_coverage!, so the loads made while booting are seen too. The
+      # predictor's `data_files` reads what it recorded. With bootsnap, turn
+      # its compile cache off for the recording run
+      # (DISABLE_BOOTSNAP_COMPILE_CACHE=1): its YAML cache answers without the
+      # call this watches, and the map then says the loads are incomplete.
+      def watch_data_loads!(root: Dir.pwd)
+        Strategies::DataLoads.install!(root)
+      end
+
       # Starts recording into `dir`. Called by the Minitest plugin when
       # CRYSTALBALL_RECORD is set; callable directly for custom setups.
       def start_recording!(dir, root: Dir.pwd, strategies: nil)

@@ -48,6 +48,7 @@ The predictor selects **more** when in doubt:
 | A file executed during boot | everything (`boot_files: run_all`) |
 | A file the map does not know | everything (`unmapped: run_all`), unless it matches `unmapped_ok` |
 | A file added or removed after the recording, with `follow_new_files: true` | tests whose recorded directory listings (`Dir.glob`, `Dir[]`, `Dir.children`) match it; for Ruby under `autoload_roots`, the tests of every file naming its constant, and everything when a file naming it is one no test touched; nothing found leaves it to `unmapped` |
+| A file matching `data_files` (YAML, JSON read once and kept in memory) | tests that ran the method whose line loaded it, plus tests that read it themselves; everything when it was loaded while booting, outside a method, by nothing the recording saw, or when the recording could not see data loads |
 | More than `max_changed_files` files | everything |
 | A locale file that does not parse | everything |
 | A map that does not name its recording commit, or whose commit git cannot find | everything |
@@ -89,13 +90,17 @@ skipped, by test file and weighted by test count.
 # test/test_helper.rb, before the application is loaded
 require "minitest/crystalball"
 Minitest::Crystalball.start_coverage! if ENV["CRYSTALBALL_RECORD"]
+Minitest::Crystalball.watch_data_loads! if ENV["CRYSTALBALL_RECORD"]  # for data_files
 
 require_relative "../config/environment"
 Minitest::Crystalball.boot_snapshot! if ENV["CRYSTALBALL_RECORD"]
 ```
 
 Record with eager loading off, so application files load inside the tests
-that use them rather than at boot.
+that use them rather than at boot. With bootsnap, record with
+`DISABLE_BOOTSNAP_COMPILE_CACHE=1`: its YAML cache answers `Psych.load_file`
+without calling it, and the map then marks its data loads incomplete (every
+`data_files` change runs everything).
 
 ```yaml
 # .crystalball.yml
@@ -103,6 +108,7 @@ test_globs: ["test/**/*_test.rb"]
 full_suite_on: ["Gemfile.lock", "test/test_helper.rb", "db/migrate/**", ".crystalball.yml"]
 always_run: ["test/lib/conventions_test.rb"]
 unmapped_ok: ["app/javascript/**"]
+data_files: ["config/*.yml", "config/*.json"]   # loaded once, kept in memory
 follow_new_files: true
 autoload_roots: ["app/*", "app/*/concerns"]   # where a path names its constant
 marks:
@@ -124,6 +130,10 @@ minitest-crystalball predict --map tmp/crystalball-map.json --base origin/main -
 - A class body (associations, validations, constants) runs once, when the class
   is first loaded; only the test that loaded it records those lines.
 - Work done in a subprocess is invisible to coverage; use a mark.
+- A data file's values copied somewhere else after the load (into a constant
+  of another class, a cache) reach tests that never run the loading method.
+  A load at boot is treated as reaching everything; a lazy load copied into a
+  constant is not detected.
 - Recording assumes one test at a time per process (process-based parallelism).
 
 ## Development
