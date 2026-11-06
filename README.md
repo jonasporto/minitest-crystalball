@@ -49,7 +49,7 @@ The predictor selects **more** when in doubt:
 | A line that ran while the test files loaded, outside any test (a helper's module body, a constant, a `setup do` registered at include time) | everything for files in `load_line_files` (`boot_files: run_all`); a change inside one of its methods selects the tests that ran it |
 | A file the map does not know | everything (`unmapped: run_all`), unless it matches `unmapped_ok` |
 | A file added or removed after the recording, with `follow_new_files: true` | tests whose recorded directory listings (`Dir.glob`, `Dir[]`, `Dir.children`) match it; for Ruby under `autoload_roots`, the tests of every file naming its constant, and everything when a file naming it is one no test touched; nothing found leaves it to `unmapped` |
-| A file matching `data_files` (YAML, JSON read once and kept in memory) | tests that ran the method whose line loaded it, plus tests that read it themselves; everything when it was loaded while booting, outside a method, by nothing the recording saw, or when the recording could not see data loads |
+| A file matching `data_files` (YAML, JSON read once and kept in memory) | tests that ran the file whose line loaded it (a cache around the load runs that line in the first test only), plus tests that load it themselves; everything when it was loaded while booting, outside a method, by nothing the recording saw, or when the recording could not see data loads |
 | More than `max_changed_files` files | everything |
 | A locale file that does not parse | everything |
 | A map that does not name its recording commit, or whose commit git cannot find | everything |

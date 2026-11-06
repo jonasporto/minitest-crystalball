@@ -24,6 +24,7 @@ class DataFilesTest < Minitest::Test
       "test/models/schema_test.rb" => "# schema\n",
       "test/models/names_test.rb" => "# names\n",
       "test/models/other_test.rb" => "# other\n",
+      "test/models/cached_test.rb" => "# cached\n",
       "test/lib/reads_layouts_test.rb" => "# reads the file itself\n"
     }.each { |path, content| @repo.write(path, content) }
     @repo.commit("base")
@@ -39,18 +40,23 @@ class DataFilesTest < Minitest::Test
       "test/models/schema_test.rb" => { "files" => ["app/models/schema.rb"], "lines" => { "app/models/schema.rb" => "3" },
                                         "loads" => ["config/layouts.yml\tapp/models/schema.rb:3"] },
       "test/models/names_test.rb" => { "files" => ["app/models/schema.rb"], "lines" => { "app/models/schema.rb" => "3,6" } },
+      # Ran the loader's file after another test filled the cache: never the
+      # load line itself.
+      "test/models/cached_test.rb" => { "files" => ["app/models/schema.rb"], "lines" => { "app/models/schema.rb" => "6" } },
       "test/models/other_test.rb" => { "files" => ["app/models/other.rb"], "lines" => { "app/models/other.rb" => "3" } },
       "test/lib/reads_layouts_test.rb" => { "reads" => ["config/layouts.yml"] }
     }, boot_data_loads: boot, metadata: metadata)
   end
 
-  def test_a_changed_data_file_selects_the_tests_that_ran_the_method_loading_it
+  # A cache around the load runs its line in the first test only; every test
+  # that ran the loader's file reaches the values.
+  def test_a_changed_data_file_selects_the_tests_that_ran_the_file_loading_it
     @repo.write("config/layouts.yml", "grid: { gap: 4 }\n")
     p = predict(@repo, map, CONFIG)
 
     assert_equal "some", p.mode
-    assert_equal %w[test/lib/reads_layouts_test.rb test/models/names_test.rb test/models/schema_test.rb], p.tests
-    assert_includes p.reasons["test/models/names_test.rb"], "runs app/models/schema.rb:3, which loads config/layouts.yml"
+    assert_equal %w[test/lib/reads_layouts_test.rb test/models/cached_test.rb test/models/names_test.rb test/models/schema_test.rb], p.tests
+    assert_includes p.reasons["test/models/cached_test.rb"], "runs app/models/schema.rb, which loads config/layouts.yml (app/models/schema.rb:3)"
   end
 
   def test_a_data_file_loaded_while_booting_runs_everything

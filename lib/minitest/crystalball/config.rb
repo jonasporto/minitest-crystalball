@@ -40,9 +40,9 @@ module Minitest
         # the subprocess.
         "proxies" => {},
         # Data files read once and kept in memory (YAML, JSON configuration).
-        # A change selects the tests that ran the method whose line loaded the
-        # file (recorded with Minitest::Crystalball.watch_data_loads!), plus
-        # the tests that read it themselves. A file loaded while booting,
+        # A change selects the tests that ran the file whose line loaded it
+        # (recorded with Minitest::Crystalball.watch_data_loads!), plus the
+        # tests that load it themselves. A file loaded while booting,
         # outside a method, or by nothing the recording saw runs everything.
         # full_suite_on wins over this list.
         "data_files" => [],

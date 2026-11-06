@@ -314,9 +314,13 @@ module Minitest
         found
       end
 
-      # A data file's values reach the tests that run the method that loaded
-      # it, however many times the value is used after the first read. Every
-      # step that cannot be shown from the recording runs everything.
+      # A data file's values reach the tests that ran the file that loaded it.
+      # Not only the method holding the load: a cache around it (`@x ||=
+      # begin ... end`, or a caller that memoizes) runs that line once per
+      # process, so only the first test records it (seeded faults in an app's
+      # config, 2026-11-06: 5 of 19 failing test files escaped the
+      # method-level selection, none the file-level one). Every step that
+      # cannot be shown from the recording runs everything.
       def explain_data_file(change)
         path = change.path
         status = map.metadata["data_loads"]
@@ -342,7 +346,7 @@ module Minitest
           body = MethodRanges.enclosing(MethodRanges.bodies(git.show(@recorded, file)), [line.to_i])&.first
           return run_all!("#{path} is loaded outside a method (#{site})") unless body
 
-          map.tests_running(file, [body]).each { |t| select!(t, "runs #{site}, which loads #{path}") }
+          map.tests_touching(file).each { |t| select!(t, "runs #{file}, which loads #{path} (#{site})") }
         end
         map.tests_touching(path).each { |t| select!(t, "reads #{path}") }
         note("#{path}: data file, loaded at #{loads['sites'].join(', ')}")
