@@ -313,7 +313,9 @@ module Minitest
           return run_all!("#{path} is a data file, and the recording could not see data loads (#{status || 'not watched'})")
         end
 
-        loads = map.data_loads(path)
+        loads = map.data_loads(path).transform_values do |sites|
+          sites.reject { |site| config.match?("data_load_sites_ignored", site.sub(/:\d+\z/, "")) }
+        end
         if (boot = loads["boot"].first)
           return run_all!("#{path} is loaded while the app boots (#{boot}): its values can live anywhere")
         end
@@ -321,6 +323,11 @@ module Minitest
 
         loads["sites"].each do |site|
           file, line = site.split(/:(?=\d+\z)/)
+          if config.match?("test_globs", file)
+            select!(file, "loads #{path} itself (#{site})")
+            next
+          end
+
           body = MethodRanges.enclosing(MethodRanges.bodies(git.show(@recorded, file)), [line.to_i])&.first
           return run_all!("#{path} is loaded outside a method (#{site})") unless body
 

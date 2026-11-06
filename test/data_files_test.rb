@@ -109,6 +109,29 @@ class DataFilesTest < Minitest::Test
     assert_equal ["nil", "Bootsnap::YAMLCache answered Psych.load_file before the hook"], out.lines.map(&:strip)
   end
 
+  # A digest of every file's bytes (a cache key) reads the file at boot
+  # without using any value of it: the site is declared, and its loads do
+  # not count, neither at boot nor in a test.
+  def test_a_declared_digest_site_does_not_count_as_a_load
+    @repo.write("config/layouts.yml", "grid: { gap: 4 }\n")
+    boot = { "config/layouts.yml" => ["config/initializers/render_version.rb:41"] }
+    p = predict(@repo, map(boot: boot), CONFIG.merge("data_load_sites_ignored" => ["config/initializers/render_version.rb"]))
+
+    assert_equal "some", p.mode
+    assert_includes p.tests, "test/models/schema_test.rb"
+  end
+
+  # A test file that loads the data file itself is the test that depends on it.
+  def test_a_test_file_loading_it_selects_itself
+    @repo.write("config/flags.yml", "fast: false\n")
+    loads = map.tap { |m| m.tests["test/models/other_test.rb"]["loads"] = ["config/flags.yml\ttest/models/other_test.rb:2"] }
+    p = predict(@repo, loads, CONFIG)
+
+    assert_equal "some", p.mode
+    assert_equal ["test/models/other_test.rb"], p.tests
+    assert_includes p.reasons["test/models/other_test.rb"], "loads config/flags.yml itself (test/models/other_test.rb:2)"
+  end
+
   def test_a_file_outside_data_files_keeps_the_other_rules
     @repo.write("config/layouts.yml", "grid: { gap: 4 }\n")
     p = predict(@repo, map, { "full_suite_on" => ["config/*.yml"] })

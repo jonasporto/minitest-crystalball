@@ -46,6 +46,10 @@ module Minitest
         # outside a method, or by nothing the recording saw runs everything.
         # full_suite_on wins over this list.
         "data_files" => [],
+        # Files whose reads of a data file are not a use of its values (a
+        # digest of every file's bytes for a cache key): their loads count
+        # neither at boot nor in a test.
+        "data_load_sites_ignored" => [],
         # Follow a file added or removed after the recording instead of running
         # everything: the tests whose recorded directory listings (globs) match
         # it, and for Ruby under autoload_roots, the tests of the files naming
