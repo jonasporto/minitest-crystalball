@@ -103,6 +103,38 @@ class PredictorTest < Minitest::Test
     assert_equal 4, p.tests.size
   end
 
+  # A file the map does not know runs its own
+  # test when it has one, and everything when it has none.
+  def test_with_siblings_a_file_the_map_does_not_know_runs_its_own_test
+    @repo.write("app/models/brand_new.rb", "class BrandNew; end\n")
+    @repo.write("test/models/brand_new_test.rb", "# brand new\n")
+    @repo.write("lib/tools/new_tool.rb", "module NewTool; end\n")
+    @repo.write("test/lib/tools/new_tool_test.rb", "# tool\n")
+    p = predict(@repo, @map, CONFIG.merge("unmapped" => "siblings"))
+
+    assert_equal "some", p.mode
+    assert_includes p.tests, "test/models/brand_new_test.rb"
+    assert_includes p.tests, "test/lib/tools/new_tool_test.rb"
+    assert_includes p.reasons["test/models/brand_new_test.rb"], "sibling of app/models/brand_new.rb, which the map does not know"
+  end
+
+  def test_with_siblings_a_file_with_no_test_of_its_own_still_runs_everything
+    @repo.write("app/models/lonely.rb", "class Lonely; end\n")
+    @repo.write("app/views/widgets/new.html.erb", "<p>new</p>\n")
+    p = predict(@repo, @map, CONFIG.merge("unmapped" => "siblings"))
+
+    assert_equal "all", p.mode
+    assert_includes p.run_all_reasons, "not in the map: app/models/lonely.rb"
+    assert_includes p.run_all_reasons, "not in the map: app/views/widgets/new.html.erb"
+  end
+
+  def test_unmapped_accepts_siblings_and_refuses_anything_else
+    assert_equal "siblings", Minitest::Crystalball::Config.new("unmapped" => "siblings")["unmapped"]
+    error = assert_raises(ArgumentError) { Minitest::Crystalball::Config.new("unmapped" => "maybe") }
+    assert_includes error.message, "run_all or ignore or siblings"
+    assert_raises(ArgumentError) { Minitest::Crystalball::Config.new("boot_files" => "siblings") }
+  end
+
   def test_unmapped_ok_files_select_nothing_when_the_map_has_nothing
     @repo.write("app/javascript/editor.js", "export const x = 2\n")
     p = predict(@repo, @map, CONFIG)

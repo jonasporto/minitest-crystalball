@@ -46,6 +46,7 @@ module Minitest
         @selected = Hash.new { |h, k| h[k] = [] }
         @run_all = []
         @notes = []
+        @universes = {}
         @recorded = map.metadata["commit"]
         @drift = drift_since_recording(base_rev)
 
@@ -150,11 +151,25 @@ module Minitest
           note("no test in this suite reaches #{change.path} (unmapped_ok)")
         elsif change.deleted?
           note("deleted, and no test reached it: #{change.path}")
-        elsif config["unmapped"] == "run_all"
+        elsif config["unmapped"] == "siblings" && (siblings = sibling_tests(change.path, head)).any?
+          siblings.each { |test| select!(test, "sibling of #{change.path}, which the map does not know") }
+        elsif config["unmapped"] != "ignore"
           run_all!("not in the map: #{change.path}")
         else
           note("not in the map, ignored by configuration: #{change.path}")
         end
+      end
+
+      # The test files named after `path` by convention, that exist at `head`:
+      # app/<dir>/<rest>.rb and lib/<rest>.rb answer test/<dir>/<rest>_test.rb
+      # and test/lib/<rest>_test.rb. Anything else has no sibling.
+      def sibling_tests(path, head)
+        candidate =
+          case path
+          when %r{\Aapp/([^/]+)/(.+)\.rb\z} then "test/#{Regexp.last_match(1)}/#{Regexp.last_match(2)}_test.rb"
+          when %r{\Alib/(.+)\.rb\z} then "test/lib/#{Regexp.last_match(1)}_test.rb"
+          end
+        candidate && test_universe(head).include?(candidate) ? [ candidate ] : []
       end
 
       # A change to a file executed during boot affects every test only when it
@@ -447,8 +462,9 @@ module Minitest
         File.join(File.dirname(rel), File.basename(rel, ".*")).delete_prefix("./").tr("/", "_")
       end
 
+      # Asked once per head: the siblings rule asks it for every change.
       def test_universe(head)
-        Set.new(git.files(head).select { |f| config.match?("test_globs", f) })
+        (@universes ||= {})[head] ||= Set.new(git.files(head).select { |f| config.match?("test_globs", f) })
       end
 
       def select!(test, reason)

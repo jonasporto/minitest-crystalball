@@ -73,7 +73,12 @@ module Minitest
         # as load-time made every new method run everything.
         "load_line_files" => [],
         # What to do with a change to a file executed during boot, and with a
-        # change the map cannot place: "run_all" (safe) or "ignore".
+        # change the map cannot place: "run_all" (safe) or "ignore". For the
+        # latter also "siblings": the test file named after it by convention
+        # (app/models/widget.rb -> test/models/widget_test.rb, lib/x.rb ->
+        # test/lib/x_test.rb) when one exists, everything when none does. A
+        # file the recording never saw is most often one the branch added, and
+        # its own test is what reaches it.
         "boot_files" => "run_all",
         "unmapped" => "run_all",
         # More changed files than this runs the whole suite.
@@ -90,9 +95,9 @@ module Minitest
 
       def initialize(values = DEFAULTS)
         @values = DEFAULTS.merge(values)
-        %w[boot_files unmapped].each do |key|
-          unless %w[run_all ignore].include?(@values[key])
-            raise ArgumentError, "#{key} must be run_all or ignore, got #{@values[key].inspect}"
+        { "boot_files" => %w[run_all ignore], "unmapped" => %w[run_all ignore siblings] }.each do |key, allowed|
+          unless allowed.include?(@values[key])
+            raise ArgumentError, "#{key} must be #{allowed.join(' or ')}, got #{@values[key].inspect}"
           end
         end
       end
