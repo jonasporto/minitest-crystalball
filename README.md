@@ -3,7 +3,10 @@
 Regression test selection for Minitest: run only the test files a change can
 affect, and run everything when the change is one the map cannot explain.
 
-Status: early, unreleased. Inspired by
+> **Successor.** The author is working on flows-affected, its successor
+> (minitest, RSpec and Varar, a Spinel predictor, a per-project model).
+
+Status: early, not on RubyGems. Inspired by
 [Crystalball](https://github.com/toptal/crystalball), which does this for
 RSpec; not affiliated with it.
 
@@ -151,4 +154,4 @@ See [AGENTS.md](AGENTS.md) for the rules every change follows, and
 
 ## License
 
-Not decided yet.
+MIT. See [LICENSE](LICENSE).
