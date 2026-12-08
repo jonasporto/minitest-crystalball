@@ -1,0 +1,39 @@
+name: Release
+
+# Publishes the gem to RubyGems.org when a version tag (v1.2.3) is pushed.
+# Trusted Publishing (OIDC): no API key is stored in this repository; RubyGems
+# trusts this workflow, in this repository, in the "release" environment.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+      - name: Tag matches the gem version
+        run: |
+          version="$(ruby -Ilib -e 'require "minitest/crystalball/version"; print Minitest::Crystalball::VERSION')"
+          test "v${version}" = "${GITHUB_REF_NAME}" || { echo "tag ${GITHUB_REF_NAME} does not match version ${version}"; exit 1; }
+      - name: Leak check and tests
+        run: bin/check
+        timeout-minutes: 5
+      - name: Build
+        run: gem build minitest-crystalball.gemspec
+      - uses: rubygems/configure-rubygems-credentials@v1.0.0
+      - name: Push to RubyGems.org
+        run: gem push minitest-crystalball-*.gem
