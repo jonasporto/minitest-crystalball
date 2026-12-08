@@ -34,6 +34,6 @@ jobs:
         timeout-minutes: 5
       - name: Build
         run: gem build minitest-crystalball.gemspec
-      - uses: rubygems/configure-rubygems-credentials@v1.0.0
+      - uses: rubygems/configure-rubygems-credentials@v1
       - name: Push to RubyGems.org
         run: gem push minitest-crystalball-*.gem
