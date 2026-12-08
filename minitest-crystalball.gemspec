@@ -6,6 +6,7 @@ Gem::Specification.new do |spec|
   spec.name = "minitest-crystalball"
   spec.version = Minitest::Crystalball::VERSION
   spec.authors = ["Jonas Porto"]
+  spec.license = "MIT"
   spec.summary = "Regression test selection for Minitest: run only the tests a change can affect."
   spec.description = <<~TEXT
     Records what each test executes, renders, looks up and reads during a full run,
@@ -16,12 +17,12 @@ Gem::Specification.new do |spec|
   # the standard library from there on.
   spec.required_ruby_version = ">= 3.3"
 
-  # Not published yet. The license and the first release are open decisions;
-  # this host makes an accidental `gem push` fail.
+  # Not on RubyGems yet (the owner's call); this host makes an accidental
+  # `gem push` fail.
   spec.metadata["allowed_push_host"] = "https://publishing-not-decided.invalid"
   spec.metadata["rubygems_mfa_required"] = "true"
 
-  spec.files = Dir["lib/**/*.rb", "exe/*", "README.md", "docs/**/*.md"]
+  spec.files = Dir["lib/**/*.rb", "exe/*", "README.md", "LICENSE", "CHANGELOG.md", "docs/**/*.md"]
   spec.bindir = "exe"
   spec.executables = ["minitest-crystalball"]
   spec.require_paths = ["lib"]
