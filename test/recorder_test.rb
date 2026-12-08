@@ -8,8 +8,13 @@ class RecorderTest < Minitest::Test
   LIB = File.expand_path("../lib", __dir__)
   SAMPLE = File.expand_path("fixtures/sample", __dir__)
 
+  # The project sits under a directory named tmp, as Dir.mktmpdir does on Linux
+  # (/tmp/...): the strategies skip a project's own tmp/ and vendor/, never the
+  # directories above its root.
   def setup
-    @dir = Dir.mktmpdir("crystalball-sample")
+    @base = Dir.mktmpdir("crystalball")
+    @dir = File.join(@base, "tmp", "sample")
+    FileUtils.mkdir_p(@dir)
     FileUtils.cp_r("#{SAMPLE}/.", @dir)
     env = { "CRYSTALBALL_RECORD" => "rec", "CRYSTALBALL_FAILURES" => "failures.json", "SAMPLE_FAIL" => "1" }
     script = 'Dir.glob("test/*_test.rb").sort.each { |f| require File.expand_path(f) }'
@@ -24,7 +29,7 @@ class RecorderTest < Minitest::Test
   end
 
   def teardown
-    FileUtils.rm_rf(@dir)
+    FileUtils.rm_rf(@base)
     FileUtils.rm_rf(@resolved_dir)
   end
 

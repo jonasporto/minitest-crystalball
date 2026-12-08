@@ -41,7 +41,9 @@ module Minitest
         end
 
         GEM_DIR = File.expand_path("../..", __dir__)
-        SKIP = %r{/(?:vendor|node_modules|tmp)/}
+        # Matched against the path inside the project, never above its root: a
+        # project under /tmp (Linux temporary directories) is still recorded.
+        SKIP = %r{\A/(?:vendor|node_modules|tmp)/}
 
         class << self
           attr_reader :root
@@ -77,7 +79,7 @@ module Minitest
             return unless @root && (path.is_a?(String) || path.is_a?(Pathname))
 
             absolute = File.expand_path(path.to_s)
-            return unless absolute.start_with?("#{@root}/") && !absolute.end_with?(".rb") && !SKIP.match?(absolute)
+            return unless absolute.start_with?("#{@root}/") && !absolute.end_with?(".rb") && !skipped?(absolute)
             return unless (site = site_of(caller_locations(2, 60)))
 
             file = absolute.delete_prefix("#{@root}/")
@@ -93,12 +95,16 @@ module Minitest
 
           private
 
+          def skipped?(absolute)
+            SKIP.match?(absolute.delete_prefix(@root))
+          end
+
           # The first frame in the project's own code: past the hooks, the
           # gems (bootsnap, Rails' config_for) and vendored code.
           def site_of(locations)
             location = locations.find do |l|
               p = l.absolute_path
-              p&.start_with?("#{@root}/") && !p.start_with?(GEM_DIR) && !SKIP.match?(p)
+              p&.start_with?("#{@root}/") && !p.start_with?(GEM_DIR) && !skipped?(p)
             end
             location && "#{location.absolute_path.delete_prefix("#{@root}/")}:#{location.lineno}"
           end
