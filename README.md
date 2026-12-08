@@ -6,7 +6,7 @@ affect, and run everything when the change is one the map cannot explain.
 > **Successor.** The author is working on flows-affected, its successor
 > (minitest, RSpec and Varar, a Spinel predictor, a per-project model).
 
-Status: early, not on RubyGems. Inspired by
+Status: early (0.1.0). Inspired by
 [Crystalball](https://github.com/toptal/crystalball), which does this for
 RSpec; not affiliated with it.
 

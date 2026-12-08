@@ -17,12 +17,15 @@ Gem::Specification.new do |spec|
   # the standard library from there on.
   spec.required_ruby_version = ">= 3.3"
 
-  # Not on RubyGems yet (the owner's call); this host makes an accidental
-  # `gem push` fail.
-  spec.metadata["allowed_push_host"] = "https://publishing-not-decided.invalid"
+  spec.homepage = "https://github.com/jonasporto/minitest-crystalball"
+  spec.metadata["allowed_push_host"] = "https://rubygems.org"
+  spec.metadata["homepage_uri"] = spec.homepage
+  spec.metadata["source_code_uri"] = spec.homepage
+  spec.metadata["changelog_uri"] = "#{spec.homepage}/blob/main/CHANGELOG.md"
+  spec.metadata["bug_tracker_uri"] = "#{spec.homepage}/issues"
   spec.metadata["rubygems_mfa_required"] = "true"
 
-  spec.files = Dir["lib/**/*.rb", "exe/*", "README.md", "LICENSE", "CHANGELOG.md", "docs/**/*.md"]
+  spec.files = Dir["lib/**/*.rb", "exe/*", "README.md", "LICENSE", "CHANGELOG.md"]
   spec.bindir = "exe"
   spec.executables = ["minitest-crystalball"]
   spec.require_paths = ["lib"]

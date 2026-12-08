@@ -19,8 +19,8 @@ today.
 5. **Runtime dependencies:** the Ruby standard library and `minitest` only.
 6. **Before committing:** `bin/check` (leak check + suite). The pre-commit hook
    runs it; install hooks once with `bin/setup`.
-7. **Not on RubyGems.** The license is MIT. A RubyGems release is the owner's
-   decision; the gemspec's `allowed_push_host` blocks `gem push` until then.
+7. **Releases.** The license is MIT. Only the owner pushes to RubyGems (MFA
+   required); a release is a version bump, a CHANGELOG entry and a signed tag.
 
 ## Enforcement
 
